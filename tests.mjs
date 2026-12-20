@@ -137,3 +137,22 @@ test('Reject future payment',()=>assert.throws(()=>pay(signed,'1','2099-12-31'))
 test('No pending payments',()=>assert.throws(()=>pay(sent,'1')))
 test('Stable invoice reference',()=>assert.equal(docNo({...partial,id:item.id},true),docNo({...signed,id:item.id},true)))
 test('Monthly receipts only',()=>assert.equal(report([{...pay(partial,'2276.75','2024-03-03'),created:'2024-01-01'}],Date.parse('2024-03-15')).months.at(-1).revenue,2276.75))
+
+import {documentDate,invoiceSummary,matchInvoice,today} from './web/billing.js'
+test('Approval date persists through instalments and older invoices label generation date',()=>{
+ assert.equal(signed.invoiced,today())
+ assert.deepEqual(documentDate(partial,true),{label:'Approval date',date:signed.invoiced})
+ assert.deepEqual(documentDate(ticket,true),{label:'PDF generated (NPT)',date:today()})
+ assert.equal(documentDate(sent,false).date,sent.quote.issued)
+})
+test('Invoice balances exclude pending quotes and include each payment once',()=>{
+ const full=pay(partial,'2276.75')
+ assert.deepEqual(invoiceSummary([sent,signed,partial,full]),{total:983100,paid:427725,due:555375})
+})
+test('Invoice lookup by reference, client, and exact payment state',()=>{
+ const d={...partial,id:item.id,fields:{Name:'Test Client'}}
+ assert.ok(matchInvoice(d,'inv-11112222','Partially paid'))
+ assert.ok(matchInvoice(d,'client',''))
+ assert.ok(!matchInvoice(d,'','Paid'))
+ assert.ok(!matchInvoice(sent,'',''))
+})
