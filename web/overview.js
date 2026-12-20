@@ -85,7 +85,7 @@ export async function mount(esc){
   working=true;$('refresh').disabled=true
   try{
    const [a,b]=await Promise.all(['/api/dashboard','/api/requests'].map(p=>fetch(p,{cache:'no-store',signal:AbortSignal.timeout(25000)})))
-   if([401,403].includes(a.status)||[401,403].includes(b.status)){location.replace('/login.html');return}
+   if([401,403].includes(a.status)||[401,403].includes(b.status)){location.replace('/login.html?next=admin.html');return}
    if(!a.ok||!b.ok)throw Error()
    clients=(await a.json()).clients;rows=await b.json()
    draw()

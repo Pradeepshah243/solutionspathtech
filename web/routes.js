@@ -1,16 +1,24 @@
 import {price,ledger,docNo,today,matchInvoice,invoiceSummary,cents,canTrash,fiscalYear} from './billing.js'
-if(/^#(access_token=|error=)/.test(location.hash))history.replaceState(null,"",location.pathname)
+if(new URLSearchParams(location.hash.slice(1)).get('type')!=='recovery'&&/^#(access_token=|error=)/.test(location.hash))history.replaceState(null,"",location.pathname)
 const isEditor=document.body.dataset.page==='admin'&&location.hash==='#cms'
 const home=!document.body.dataset.page && location.search!=='?draft'
-const session=isEditor?Promise.resolve({signedIn:true,admin:true}):fetch('/session',{signal:AbortSignal.timeout(15000)}).then(r=>r.json()).catch(()=>({signedIn:false,admin:false}))
+const access=document.body.dataset.access
+const firstRequests=access&&['inbox','client'].includes(document.body.dataset.page)
+ ? fetch('/api/requests',{cache:'no-store',signal:AbortSignal.timeout(20000)}).then(r=>r.ok?r.json():null).catch(()=>null):null
+const session=access?Promise.resolve({signedIn:true,admin:access==='staff'}):fetch('/session',{signal:AbortSignal.timeout(15000)}).then(r=>r.json()).catch(()=>({signedIn:false,admin:false}))
 const [auth,defaults,content]=await Promise.all([
  home?{signedIn:false,admin:false}:session,
- fetch('/defaults.json').then(r=>r.json()),
- fetch('/content.json',home?{credentials:'omit',signal:AbortSignal.timeout(7000)}:{}).catch(()=>null)
+ fetch('/defaults.json',{signal:AbortSignal.timeout(12000)}).then(r=>r.json()).catch(()=>null),
+ window.publishedContent||fetch('/content.json',{credentials:isEditor?'same-origin':'omit',signal:AbortSignal.timeout(isEditor?20000:7000)}).catch(()=>null)
 ])
+if(!defaults){
+ const area=document.querySelector('.loading')
+ if(area)area.textContent='Unable to load the workspace. Check your connection.'
+ throw Error('Site settings unavailable')
+}
 window.signOut=async()=>{
  if(!confirm('Sign out and discard any unsaved changes?'))return
- await fetch('/session',{method:'DELETE'})
+ if(!(await fetch('/session',{method:'DELETE'}).catch(()=>null))?.ok)return alert('Could not sign out. Please retry.')
  window.onbeforeunload=null
  sessionStorage.removeItem('spPreview')
  localStorage.removeItem('spPrevious')
@@ -47,7 +55,7 @@ if(isEditor){
 }else{
 const {Home:H,Brand:B,Contact:C,Services:S,Products:P,Company:Co,Media:M,Academy:A,Layout:L}=site
 const img=s=>/^data:image\/(png|jpeg|webp);base64,/.test(s)?safe(s):''
-const image=(v,c='cover')=>img(v)?`<img class="${c}" src="${img(v)}" alt="">`:''
+const image=(v,c='cover')=>img(v)?`<img loading="lazy" decoding="async" class="${c}" src="${img(v)}" alt="">`:''
 const href=v=>/^https?:\/\//i.test(v)?safe(v):'#'
 const ext=(u,t)=>`<a href="${href(u)}" target="_blank" rel="noopener">${safe(t)} ↗</a>`
 const visible=list=>list.filter(i=>i.Visible)
@@ -59,7 +67,7 @@ const order=L.Sections.map(x=>x.Name).filter(k=>site[k].Visible)
 nav.innerHTML=['Home',...order].map(k=>`<a href="/#${k.toLowerCase()}">${safe(site[k].Navigation)}</a>`).join('')
 document.body.style.setProperty('--b',B.Accent)
 if(!document.body.dataset.page)document.title=B['Page title']
-const meta=document.createElement('meta');meta.name='description';meta.content=B['Meta description'];document.head.append(meta)
+const meta=document.querySelector('meta[name=description]')||document.createElement('meta');meta.name='description';meta.content=B['Meta description'];document.head.append(meta)
 document.querySelector('.brand').innerHTML=`<img src="${img(B.Logo)||'/SP.svg'}" alt=""><span>${safe(B.Name)}<small>${safe(B.Subheading)}</small></span>`
 document.querySelector('header .btn').innerHTML=safe(B['Talk button'])+' <i>↗</i>'
 document.querySelector('footer .bar>div').innerHTML=`<b>${safe(C.Company)}</b><br>${safe(C.Address)}<br><a href="tel:${safe(C.Phone)}">${safe(C.Phone)}</a><br><a href="mailto:${safe(C.Email)}">${safe(C.Email)}</a><br>${visible(C.Links).map(a=>ext(a.URL,a.Name)).join(' · ')}`
@@ -125,12 +133,12 @@ async function call(url,options={}){
  if(!r.ok)throw Error(r.status===409?'This request changed elsewhere. Refresh before editing again.':r.status===413?'File or request too large.':r.status===401?'Sign in again before continuing.':r.status===400?'Check the request fields.':'Could not sync. Check your connection and retry.')
  return r
 }
-async function sync(){
+async function sync(initial=null){
  if(!auth.signedIn||writing||modal.open)return
  const state=$('syncState')
  if(state)state.textContent='Refreshing…'
  try{
-  const next=await (await call(api)).json()
+  const next=(await initial)??await (await call(api)).json()
   if(!auth.signedIn||writing||modal.open)return
   data=next;syncState='Synced · '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
  }catch(err){syncState='Refresh failed · Data may be unavailable'}
@@ -233,6 +241,17 @@ window.adjustBill=async i=>{
  data[i]=res;modal.close();syncState='Invoice updated';render();ticket(i)
 }
 let bookYear='',bookTrash=false
+function invoiceCSV(records){
+ const quote=v=>{
+  const value=String(v).replace(/[\r\n\t]/g,' ')
+  return '"'+(/^[\s\uFEFF]*[=+@-]/.test(value)?"'":"")+value.replaceAll('"','""')+'"'
+ }
+ const rows=records.map(d=>{
+  const l=ledger(d)
+  return [docNo(d,true),fiscalYear(d),d.fields.Name,topic(d),l.state,...[l.net,l.paid,l.due,l.refundDue].map(n=>(n/100).toFixed(2))]
+ })
+ return [['Invoice','FY','Client','Service','Status','Net NPR','Received NPR','Due NPR','Refund due NPR'],...rows].map(row=>row.map(quote).join(',')).join('\r\n')
+}
 function book(items){
  const years=[...new Set(items.map(fiscalYear))].sort().reverse()
  const folders=[['','All years'],...years.map(y=>[y,'FY '+y]),['trash','Trash']]
@@ -240,7 +259,7 @@ function book(items){
  const selected=bookTrash?'trash':bookYear
  desk.innerHTML=`<div class="wrap books">
  <div class="bar"><a class="link" href="/admin.html">← Dashboard</a><button class="link" onclick="sync()">Refresh ↻</button></div>
- <h2>Invoices</h2><p id="syncState" role="status">${safe(syncState)}</p>
+ <div class="bar"><h2>Invoices</h2><button id="csv" class="link">Export CSV ↓</button></div><p id="syncState" role="status">${safe(syncState)}</p>
  <div class="folders">${folders.map(([y,title],i)=>`<button data-index="${i}" aria-pressed="${selected===y}"><svg viewBox="0 0 36 28" aria-hidden="true"><path d="M1 5Q1 2 4 2H14L18 6H32Q35 6 35 9V23Q35 26 32 26H4Q1 26 1 23Z" fill="currentColor"/><path d="M1 11H35V23Q35 26 32 26H4Q1 26 1 23Z" fill="white" opacity=".35"/></svg>
  <strong>${title}</strong><small>${count(y)} bills</small></button>`).join('')}</div>
  <div class="board"><div class="bar"><input id="find" type="search" aria-label="Search invoices" placeholder="Invoice number, client or service">
@@ -251,7 +270,17 @@ function book(items){
  search.value=invoiceQuery;filter.value=invoiceState;year.value=bookYear
  const refresh=()=>{
   invoiceQuery=search.value;invoiceState=filter.value
-  $('results').innerHTML=invoiceResults(items.filter(d=>!!d.trashed===bookTrash&&(!bookYear||fiscalYear(d)===bookYear)).sort((a,b)=>docNo(b,true).localeCompare(docNo(a,true),'en',{numeric:true})))
+  const selectedRows=items.filter(d=>!!d.trashed===bookTrash&&(!bookYear||fiscalYear(d)===bookYear)).sort((a,b)=>docNo(b,true).localeCompare(docNo(a,true),'en',{numeric:true}))
+  $('results').innerHTML=invoiceResults(selectedRows)
+  const matches=selectedRows.filter(d=>matchInvoice(d,invoiceQuery,invoiceState))
+  $('csv').disabled=!matches.length
+  $('csv').onclick=()=>{
+   const a=document.createElement('a')
+   a.href=URL.createObjectURL(new Blob(['\uFEFF',invoiceCSV(matches)],{type:'text/csv;charset=utf-8'}))
+   a.download='Invoices-'+(bookTrash?'Trash':bookYear.replace('/','-')||'all')+'-'+today()+'.csv'
+   a.click()
+   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+  }
  }
  desk.querySelectorAll('[data-index]').forEach(el=>el.onclick=()=>{
   const y=folders[+el.dataset.index][0]
@@ -271,7 +300,7 @@ function bills(d,i){
  (ok?`<h3>Invoice · ${l.state}</h3><p>${docNo(d,true)} · Pro forma</p><p>${d.invoiced?"Approved on "+safe(d.invoiced)+" (NPT)":"Approval date unavailable for this earlier record."}</p>
  ${adjustments(d,i,l)}
  ${btn('Invoice PDF ↓','getDoc('+i+',true)')}
- <h4>Payment history</h4><div class="billrows">${l.entries.map(p=>'<div><span>'+safe(p.date)+' · '+safe(p.method)+'</span><b>'+money(p.amount)+'</b></div>').join('')||'<p>No payments recorded.</p>'}</div>
+ <h4>Payment history</h4><div class="billrows">${l.entries.map((p,j)=>'<div><span>'+safe(p.date)+' · '+safe(p.method)+'</span><b>'+money(p.amount)+'</b>'+btn('Receipt PDF ↓','getDoc('+i+',true,'+j+')','link')+'</div>').join('')||'<p>No payments recorded.</p>'}</div>
  ${admin&&l.due>0?`<details><summary>Record a payment</summary><p>Only enter funds already received. Entries are permanent. This does not transfer money.</p>
  <button type="button" class="link" onclick="document.getElementById('received').value=this.dataset.due" data-due="${(l.due/100).toFixed(2)}">Fill remaining balance · ${money(l.due/100)}</button>
  <label>Amount received (NPR)<input id="received" type="number" step=".01" min=".01" max="${l.due/100}" placeholder="Up to ${l.due/100}"></label>
@@ -308,9 +337,9 @@ function wireBill(q){
  box.oninput=recalc
  recalc();delete box.dataset.changed
 }
-window.getDoc=async(i,invoice)=>{
+window.getDoc=async(i,invoice,entry=null)=>{
  const d=data[i]
- try{const {downloadPDF}=await import('./documents.js');await downloadPDF(d,invoice,C)}
+ try{const {downloadPDF}=await import('./documents.js');await downloadPDF(d,invoice,C,entry)}
  catch(e){console.error(e);alert('PDF unavailable. Please refresh and retry.')}
 }
 function ticket(i){
@@ -428,7 +457,7 @@ if(!page&&!B['Maintenance mode']){
 }
 window.onhashchange=()=>{if(page==='admin')location.reload();else render()};render()
 if(home&&location.hash)document.getElementById(location.hash.slice(1))?.scrollIntoView()
-if(page&&auth.signedIn){await sync();
+if(page&&auth.signedIn){await sync(firstRequests);
  const target=new URLSearchParams(location.search).get('request')
  if(target){
   const ix=data.findIndex(x=>x.id===target&&(!media||x.type==='Advertising'))

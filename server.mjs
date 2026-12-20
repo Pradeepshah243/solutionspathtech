@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
 import http from 'node:http'
+import authRoute from './portal-edge.mjs'
 import fs from 'node:fs'
 import {check,published,amend} from './policy.mjs'
 import {base,pub} from './project.mjs'
@@ -45,6 +46,13 @@ export const server=http.createServer(async(req,res)=>{
   if(get&&assets.has(file)&&!portal)return send(fs.readFileSync('web/'+file),200,mime[file.split('.').pop()]||'text/plain')
   const token=req.headers.cookie?.split('; ').find(s=>s.startsWith(cookie+'='))?.slice(cookie.length+1)
   const set=(t,seconds)=>res.setHeader('Set-Cookie',cookie+'='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age='+seconds+(cookie==='sp'?'':'; Secure'))
+  if(method==='POST'&&['/recover','/reset-password'].includes(path)){
+   const body=await limited(req)
+   check(body.length<=8192,413)
+   const r=await authRoute(new Request(origin+path,{method,headers:{origin,'content-type':req.headers['content-type']||''},body}))
+   if(r.ok&&path==='/reset-password')set('',0)
+   return send(await r.json(),r.status)
+  }
   async function authError(r){
    const error=await r.json().catch(()=>({}))
    if(r.status===429)return send({code:'limited'},429)

@@ -97,3 +97,19 @@ dialog .lines > div > b + span {min-width:0;overflow-wrap:anywhere;word-break:no
 .night .books .link{color:#a5c7ff}
 @media(max-width:850px){.books .invoiceTotals .metrics,.folders{grid-template-columns:repeat(2,minmax(0,1fr))}.folders button{padding:14px;grid-template-columns:1fr;gap:6px}.folders svg{width:30px}}
 @media(max-width:700px){.books #bookYear,.books #find{width:100%;min-width:0}.books .invoiceTotals .metrics{grid-template-columns:minmax(0,1fr)}.books .invoiceTotals .metrics article{min-width:0}}
+
+.loading{padding-block:22px;border-top:3px solid var(--b);max-width:24rem}
+#desk .books .bar,.porthead .row,.billrows>div{flex-wrap:wrap}
+#desk .books .bar>*{max-width:100%}
+#desk .books h2{scroll-margin-top:95px}
+dialog .billrows span,dialog .billrows b,.books strong,.books small{overflow-wrap:anywhere}
+@media(max-width:550px){
+ .books .board,.porthead{padding:18px}
+ .books .folders button,.books .invoiceRow>*{min-width:0}
+ #desk .books .board .bar>*{width:100%;min-width:0}
+ #desk .books input,#desk .books select,dialog input,dialog textarea,dialog select{font-size:16px}
+ .porthead .row{gap:12px}
+ .porthead .actions .btn{width:100%;justify-content:center}
+ dialog .billrows>div{gap:6px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}

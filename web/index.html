@@ -1,4 +1,13 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solutions Path Technology — Software, AI & Media in Nepal</title><link rel="icon" href="SP.svg">
+<!DOCTYPE html><html lang="en"><head><script>
+if(new URLSearchParams(location.hash.slice(1)).get('type')==='recovery')location.replace('/login.html'+location.hash)
+else if(location.search!=='?draft')window.publishedContent=fetch('/content.json',{credentials:'omit',signal:AbortSignal.timeout(7000)}).catch(()=>null)
+</script>
+<meta name="description" content="Custom software, web and mobile development, AI automation, local advertising and technology training in Nepal.">
+<meta property="og:title" content="Solutions Path Technology — Software, AI &amp; Media in Nepal">
+<meta property="og:type" content="website">
+<meta property="og:description" content="Build software, automate work and reach local audiences across Nepal.">
+<link rel="preload" as="image" href="/path.webp" fetchpriority="high">
+<link rel="preload" as="font" href="/DMSans_700Bold.ttf" type="font/ttf" crossorigin><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solutions Path Technology — Software, AI & Media in Nepal</title><link rel="icon" href="SP.svg">
 <link rel="stylesheet" href="/base.css">
 <link rel="stylesheet" href="/plus.css"><link rel="modulepreload" href="/routes.js"><link rel="modulepreload" href="/billing.js">
 <link rel="preload" as="fetch" href="/defaults.json" crossorigin>

@@ -16,7 +16,7 @@ $('jump').onchange=e=>go(e.target.value)
 function field(o,key){
  const v=o[key],id=map.push([o,key])-1,attr='data-field="'+id+'"'
  if(typeof v==='boolean')return `<label class="toggle"><input type="checkbox" ${attr} ${v?'checked':''}>${key}</label>`
- if(key==='Logo'||key==='Image')return `<div class="upload"><img src="${esc(v|| (key==='Logo'?'/SP.svg':o===site.Home?'/path.png':'/SP.svg'))}" alt="" ${!v&&key==='Image'&&o!==site.Home?'hidden':''}><label>${key} · JPG, PNG or WebP<input type="file" accept="image/png,image/jpeg,image/webp" ${attr}></label>${v?`<button data-clear="${id}">Remove</button>`:''}</div>`
+ if(key==='Logo'||key==='Image')return `<div class="upload"><img src="${esc(v|| (key==='Logo'?'/SP.svg':o===site.Home?'/path.webp':'/SP.svg'))}" alt="" ${!v&&key==='Image'&&o!==site.Home?'hidden':''}><label>${key} · JPG, PNG or WebP<input type="file" accept="image/png,image/jpeg,image/webp" ${attr}></label>${v?`<button data-clear="${id}">Remove</button>`:''}</div>`
  if(key==='Category')return `<label>Category<select ${attr}>${site.Services.Tabs.map((a,i)=>`<option value="${i}" ${i===v?'selected':''}>${esc(a.Name)}</option>`).join('')}</select></label>`
  if(['Heading','Features','Description','Meta description','Deliverables'].includes(key))return `<label>${key}${key==='Features'?' · one per line':''}<textarea ${attr} maxlength="1600">${esc(v)}</textarea></label>`
  return `<label>${key}<input ${attr} type="${key==='Accent'?'color':key==='Email'?'email':key==='URL'?'url':'text'}" value="${esc(v)}" maxlength="250"></label>`
@@ -37,11 +37,18 @@ $('fields').oninput=e=>{const t=e.target;if(!t.dataset.field||t.type==='file')re
 $('fields').onchange=async e=>{
  let t=e.target;if(t.type!=='file'||!t.files[0])return
  let [o,k]=map[t.dataset.field]
- try{let file=t.files[0];if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>10000000)throw Error()
- const im=await createImageBitmap(file),canvas=document.createElement('canvas'),scale=Math.min(1,(k==='Logo'?600:1400)/Math.max(im.width,im.height))
- canvas.width=im.width*scale;canvas.height=im.height*scale;canvas.getContext('2d').drawImage(im,0,0,canvas.width,canvas.height);im.close()
- let url=canvas.toDataURL('image/webp',.87);if(url.length>1450000)throw Error();o[k]=url;draw()
- }catch{note('Choose a smaller JPG, PNG or WebP under 10 MB.')}
+ const file=t.files[0]
+ t.value=''
+ if(file.size>10000000)return note('This file exceeds 10 MB. Choose a smaller image.')
+ if(!['image/png','image/jpeg','image/webp'].includes(file.type)&&!(!file.type&&/\.(jpe?g|png|webp)$/i.test(file.name)))return note('Export your photo as JPG, PNG or WebP first.')
+ if(busy)return note('Please wait for the current operation.')
+ busy=true;status()
+ try{
+  const image=await preparePhoto(file,k==='Logo'?600:1400)
+  if(t.isConnected){o[k]=image;draw();note('Image ready. Save changes to publish.')}
+  else note('Editor changed. Select the photo again.')
+ }catch{note('Cannot read this photo. Re-export it as JPG or PNG and try again.')}
+ finally{busy=false;status()}
 }
 $('fields').onclick=e=>{
  let b=e.target.closest('button');if(!b)return
@@ -77,4 +84,27 @@ $('assets').onclick=()=>{let images=[...new Set(JSON.stringify(site).match(/data
 
 window.onhashchange=()=>location.reload()
 draw()
+}
+
+export async function preparePhoto(file,limit){
+ let im
+ try{im=await createImageBitmap(file)}
+ catch{
+  const url=URL.createObjectURL(file)
+  try{im=new Image();im.src=url;await im.decode()}finally{URL.revokeObjectURL(url)}
+ }
+ try{
+  const canvas=document.createElement('canvas')
+  for(let size=limit;size>=180;size=Math.floor(size*.75)){
+   const scale=Math.min(1,size/Math.max(im.width,im.height))
+   canvas.width=Math.max(1,Math.round(im.width*scale))
+   canvas.height=Math.max(1,Math.round(im.height*scale))
+   canvas.getContext('2d').drawImage(im,0,0,canvas.width,canvas.height)
+   for(const quality of [.87,.75,.64]){
+    const data=canvas.toDataURL('image/webp',quality)
+    if(/^data:image\/(webp|png);base64,/.test(data)&&data.length<=1450000)return data
+   }
+  }
+  throw Error('Image conversion failed')
+ }finally{im.close?.()}
 }

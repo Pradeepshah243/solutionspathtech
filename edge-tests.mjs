@@ -39,3 +39,41 @@ test('20 MiB multipart passes through and attachment returns as a stream',async 
  assert.equal(r.headers.get('x-revision'),'12')
  assert.equal((await r.arrayBuffer()).byteLength,size)
 })
+
+test('HTML carries only the verified workspace role and is never cached',async t=>{
+ const original=global.fetch;t.after(()=>global.fetch=original)
+ global.fetch=async(url,opt)=>Response.json({signedIn:true,admin:opt.headers.Authorization==='Bearer staff'})
+ for(const role of ['client','staff']){
+  const r=await request('/client.html','GET','__Host-sp='+role)
+  assert.match(r.headers.get('cache-control'),/no-store/)
+  assert.ok((await r.text()).includes('data-access="'+role+'"'))
+ }
+})
+test('Recovery uses company callback, rejects cross-site requests and delegates password validation to Auth',async t=>{
+ const original=global.fetch;t.after(()=>global.fetch=original)
+ const calls=[]
+ global.fetch=async(url,opts)=>{
+  calls.push({url:new URL(url),opts})
+  return opts.headers.Authorization==='Bearer expired'?Response.json({},{status:401}):Response.json({id:'hidden'})
+ }
+ const body=JSON.stringify({email:'example@example.org'})
+ assert.equal((await request('/recover','POST','',body,'https://other.example')).status,403)
+ assert.equal((await request('/reset-password','POST','',JSON.stringify({token:'fake',password:'short'}))).status,400)
+ assert.equal(calls.length,0)
+ assert.equal((await request('/recover','POST','',body)).status,200)
+ assert.equal(calls[0].url.searchParams.get('redirect_to'),'https://solutionspathtechnology.com.np/login.html')
+ const reset=token=>request('/reset-password','POST','',JSON.stringify({token,password:'long-test-example'}))
+ assert.equal((await reset('expired')).status,400)
+ const r=await reset('fixture')
+ assert.deepEqual(await r.json(),{updated:true})
+ assert.match(r.headers.get('set-cookie'),/Max-Age=0/)
+ assert.equal(calls[2].opts.method,'PUT')
+ assert.equal(calls[2].opts.headers.Authorization,'Bearer fixture')
+ assert.equal(calls[2].url.pathname,'/auth/v1/user')
+})
+test('Robots and sitemap are scoped to production',()=>{
+ const production=process.env.CONTEXT==='production'
+ assert.equal(fs.existsSync('dist/sitemap.xml'),production)
+ assert.equal(fs.readFileSync('dist/robots.txt','utf8').includes('Disallow: /'),!production)
+ assert.equal(fs.readFileSync('dist/index.html','utf8').includes('rel="canonical"'),production)
+})

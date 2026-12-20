@@ -1,5 +1,5 @@
 import {base,pub} from './project.mjs'
-export const config={path:['/admin','/admin.html','/client','/client.html','/inbox','/inbox.html','/session','/register','/resend','/api/*','/content.json','/healthz']}
+export const config={path:['/admin','/admin.html','/client','/client.html','/inbox','/inbox.html','/session','/register','/resend','/recover','/reset-password','/api/*','/content.json','/healthz']}
 export default async function portal(req){
  const {origin,pathname:path}=new URL(req.url)
  const method=req.method,get=method==='GET',key='__Host-sp'
@@ -30,9 +30,27 @@ export default async function portal(req){
    if(!user.signedIn)return redirect(login)
    if(page!=='client'&&!user.admin)return redirect(login+'&reason=staff')
    out.set('Content-Type','text/html; charset=utf-8')
-   return new Response(pages[page],{headers:out})
+   return new Response(pages[page].replace('<body ', '<body data-access="'+(user.admin?'staff':'client')+'" '),{headers:out})
   }
   if(path==='/session'&&method==='DELETE'){cookie('',0);return json({signedOut:true})}
+  if(method==='POST'&&['/recover','/reset-password'].includes(path)){
+   if(!req.headers.get('content-type')?.includes('application/json')||Number(req.headers.get('content-length'))>8192)return fail()
+   const {email,password,token:recovery}=await req.json()
+   const headers={'Content-Type':'application/json'}
+   if(path==='/recover'){
+    if(typeof email!=='string'||!email.trim()||email.length>254)return fail()
+    const dest='https://solutionspathtechnology.com.np/login.html'
+    const r=await call('/auth/v1/recover?redirect_to='+encodeURIComponent(dest),null,'POST',JSON.stringify({email:email.trim()}),headers)
+    if(r.status===429)return fail(429,'limited')
+    if(!r.ok&&r.status!==404)return fail(502)
+    return json({submitted:true})
+   }
+   if(typeof recovery!=='string'||!recovery||recovery.length>6000||typeof password!=='string'||password.length<12||password.length>1023)return fail()
+   const r=await call('/auth/v1/user',recovery,'PUT',JSON.stringify({password}),headers)
+   if(!r.ok)return fail(r.status===422?422:400,r.status===422?'password_rejected':'expired')
+   cookie('',0)
+   return json({updated:true})
+  }
   if(['/session','/register','/resend'].includes(path)&&method==='POST'){
    if(!req.headers.get('content-type')?.includes('application/json')||Number(req.headers.get('content-length'))>8192)return fail()
    const {email,password}=await req.json()

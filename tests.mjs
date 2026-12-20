@@ -219,3 +219,24 @@ test('History survives subsequent edits and cannot be set by a client',()=>{
  assert.deepEqual(b,a)
  assert.equal(ledger(pay(a,'3276')).state,'Paid')
 })
+
+test('Invoice CSV protects formula-like names and preserves adjusted balances',async()=>{
+ const vm=await import('node:vm')
+ const src=(await import('node:fs')).readFileSync('web/routes.js','utf8')
+ const csv=vm.runInNewContext(src.slice(src.indexOf('function invoiceCSV('),src.indexOf('function book('))+'\ninvoiceCSV',{...await import('./web/billing.js'),topic:d=>d.type})
+ const file=csv([{id:'abc',invoiceNo:'SPT-INV-2083-84-0001',type:'Web, mobile',fields:{Name:' =SUM(1,2)'},quote:{state:'Approved',amount:'5000'},payments:[{amount:'1250.25'}],invoiceHistory:[{kind:'return',amount:'100'}]}])
+ assert.ok(file.includes("' =SUM(1,2)"))
+ assert.ok(file.includes('"2083/84"'))
+ assert.ok(file.endsWith('"4900.00","1250.25","3649.75","0.00"'))
+})
+
+test('CMS compresses large encoded images before rejecting a small source',async t=>{
+ const {preparePhoto}=await import('./web/editor.js')
+ let attempts=0,closed=false
+ t.after(()=>{delete global.document;delete global.createImageBitmap})
+ global.createImageBitmap=async()=>({width:3000,height:2000,close(){closed=true}})
+ global.document={createElement:()=>({getContext:()=>({drawImage(){}}),toDataURL(){attempts++;return 'data:image/webp;base64,'+(this.width>1100?'a'.repeat(1500000):'abcd')}})}
+ assert.equal(await preparePhoto({size:1000000},1400),'data:image/webp;base64,abcd')
+ assert.equal(attempts,4)
+ assert.equal(closed,true)
+})
