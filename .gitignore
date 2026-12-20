@@ -1,6 +1,7 @@
 .env*
 private.json
 *.webp
+!web/path.webp
 qa.mjs
 *.sql
 *.zip

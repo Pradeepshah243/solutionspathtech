@@ -9,8 +9,8 @@ const hosted=process.env.RENDER==='true'||!!RENDER_EXTERNAL_URL
 if(hosted&&!origin.startsWith('https://'))throw Error('HTTPS origin required')
 if(!origin.match(/^https:\/\/[^/]+$|^http:\/\/localhost:\d+$/))throw Error('Check APP_ORIGIN')
 const defaults=JSON.parse(fs.readFileSync('defaults.json'))
-const assets=new Set(fs.readdirSync('web')), mime={js:'text/javascript',css:'text/css',svg:'image/svg+xml',html:'text/html',png:'image/png',ttf:'font/ttf'}
-const tags=new Map([...assets].filter(k=>/\.(js|css|png|svg|ttf)$/.test(k)).map(k=>[k,'"'+createHash('sha256').update(fs.readFileSync('web/'+k)).digest('hex')+'"']))
+const assets=new Set(fs.readdirSync('web')), mime={js:'text/javascript',css:'text/css',svg:'image/svg+xml',html:'text/html',webp:'image/webp',png:'image/png',ttf:'font/ttf'}
+const tags=new Map([...assets].filter(k=>/\.(js|css|webp|png|svg|ttf)$/.test(k)).map(k=>[k,'"'+createHash('sha256').update(fs.readFileSync('web/'+k)).digest('hex')+'"']))
 const cookie=origin.startsWith('https:')?'__Host-sp':'sp'
 async function backend(path,token,method='GET',body,extra={}){
  const headers={apikey:pub,...extra}
@@ -39,7 +39,7 @@ export const server=http.createServer(async(req,res)=>{
   if(get&&tags.has(file)){
    const etag=tags.get(file)
    res.setHeader('ETag',etag)
-   res.setHeader('Cache-Control',/\.(ttf|png|svg)$/.test(file)?'public, max-age=86400':'public, no-cache')
+   res.setHeader('Cache-Control',/\.(ttf|webp|png|svg)$/.test(file)?'public, max-age=86400':'public, no-cache')
    if(req.headers['if-none-match']===etag){res.writeHead(304);res.end();return}
   }
   if(get&&assets.has(file)&&!portal)return send(fs.readFileSync('web/'+file),200,mime[file.split('.').pop()]||'text/plain')
@@ -78,7 +78,7 @@ export const server=http.createServer(async(req,res)=>{
    const {signedIn,admin}=session?.ok?await session.json():{}
    if(path==='/defaults.json'&&get)return send(admin?defaults:published(defaults))
    if(!signedIn)return redirect('/login.html?next='+file)
-   if(file!=='client.html'&&!admin)return redirect('/client.html')
+   if(file!=='client.html'&&!admin)return redirect('/login.html?next='+file+'&reason=staff')
    return send(fs.readFileSync('web/'+file),200,mime.html)
   }
   check(['/content.json','/session','/api/dashboard'].includes(path)||/^\/api\/requests(?:\/[a-f0-9-]{36})?$/.test(path),404)

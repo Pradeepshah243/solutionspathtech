@@ -2,6 +2,9 @@
 <style>body{margin:0;background:#f3f6fe;display:grid;place-items:center;min-height:100svh}main{background:white;padding:clamp(24px,5vw,50px);width:min(92%,460px);border:1px solid #dee4f0;border-radius:22px;box-shadow:0 20px 60px #142a620c}main img{width:60px}main h1{letter-spacing:-.05em;font-size:38px;margin:32px 0 12px}main p{font-size:15px}main label{display:block;margin-top:18px;font-weight:bold}main input{display:block;width:100%;padding:14px;margin-top:8px;border:1px solid #ccd4e1;border-radius:9px;font:inherit;font-weight:400}main .btn{width:100%;justify-content:center;margin:24px 0}main a{color:#193dc8}#error{color:#9c2727}</style>
 <main><a href="/"><img alt="Solutions Path" src="SP.svg"></a><h1>Welcome back</h1><p>Sign in with your Solutions Path account.</p><form><label>Email<input type="email" name="email" autocomplete="username" required></label><label>Password<input type="password" name="password" autocomplete="current-password" required></label><p id="error" role="alert"></p><button class="btn">Sign in →</button></form><button id="resend" type="button" style="display:block;margin:0 0 18px;color:#193dc8">Resend confirmation email</button><button id="switch" type="button" style="display:block;color:#193dc8;margin-bottom:20px">Create an account</button><a href="/">← Return to website</a></main>
 <script type="module">
+const params=new URLSearchParams(location.search)
+const next=params.get('next')
+const staff=['admin.html','inbox.html'].includes(next)
 const result=new URLSearchParams(location.hash.slice(1))
 if(location.hash)history.replaceState(null,"",location.pathname)
 const f=document.querySelector('form'), msg=document.querySelector('#error')
@@ -29,6 +32,15 @@ function lock(){
   if(!waiting){clearInterval(timer);resend.disabled=false}
  },1000)
 }
+if(staff){
+ document.title='Admin sign in | Solutions Path'
+ document.querySelector('h1').textContent='Admin sign in'
+ document.querySelector('main p').textContent='Use your administrator account to open this workspace.'
+ toggle.hidden=true
+ toggle.style.display='none'
+ toggle.insertAdjacentHTML('afterend','<p><a href="/client.html">Open client portal</a></p>')
+ if(params.get('reason')==='staff')notice('This session has client access. Sign in with your administrator email to switch accounts.')
+}
 if(result.has('error'))notice('Confirmation link invalid or expired. Enter your email and request a fresh link.')
 else if(result.has('access_token'))notice('Email confirmed. Sign in to continue.',true)
 async function run(action){
@@ -53,7 +65,11 @@ async function run(action){
    lock()
    return notice('If confirmation is pending, check your inbox and spam folder. Open the latest link, then sign in here.',true)
   }
-  location.replace(data.admin?(new URLSearchParams(location.search).get('next')==='inbox.html'?'/inbox.html':'/admin.html'):'/client.html')
+  if(staff&&!data.admin){
+   f.elements.password.value=''
+   return notice('This account has client access only. Use your administrator email or open the client portal.')
+  }
+  location.replace(staff?'/'+next:next==='client.html'||!data.admin?'/client.html':'/admin.html')
  }catch{notice('Could not reach the portal. Check your connection and try again.')}
  finally{submit.disabled=toggle.disabled=false;resend.disabled=waiting>0}
 }
