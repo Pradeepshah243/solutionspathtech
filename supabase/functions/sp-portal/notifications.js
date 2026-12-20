@@ -16,7 +16,8 @@ export async function notify({before,row,staff,lookup,send=fetch,key}){
  const event=noticeFor(before,row.payload,staff)
  if(!event||!key||!Object.hasOwn(categories,row.payload.type))return
  const toClient=staff&&!!before
- let to=categories[row.payload.type]+'@'+address
+ const mailbox=categories[row.payload.type]+'@'+address
+ let to=mailbox
  if(toClient){
   if(!row.owner_id)return
   const user=await lookup(row.owner_id)
@@ -24,7 +25,7 @@ export async function notify({before,row,staff,lookup,send=fetch,key}){
   to=user.email
  }
  const link=site+(toClient?'/client.html':'/inbox.html')+'?request='+encodeURIComponent(row.id)
- const body=JSON.stringify({from:'Solutions Path <info@'+address+'>',to:[to],subject:'Solutions Path · '+event,text:event+'.\n\nSign in to view the details in your private workspace.\n'+link+'\n\nSolutions Path Technology Pvt. Ltd.'})
+ const body=JSON.stringify({from:'Solutions Path <info@'+address+'>',to:[to],...(toClient?{reply_to:mailbox}:{}),subject:'Solutions Path · '+event,text:event+'.\n\nSign in to view the details in your private workspace.\n'+link+'\n\nSolutions Path Technology Pvt. Ltd.\n'+site})
  const id='sp-'+row.id+'-'+row.revision+'-'+(toClient?'client':'studio')
  for(let i=0;i<2;i++){
   try{

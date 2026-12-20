@@ -1,3 +1,4 @@
+import {normalize} from './content.js'
 import {profileIcons} from './social.js'
 import {price,ledger,docNo,today,matchInvoice,invoiceSummary,cents,canTrash,fiscalYear} from './billing.js'
 if(new URLSearchParams(location.hash.slice(1)).get('type')!=='recovery'&&/^#(access_token=|error=)/.test(location.hash))history.replaceState(null,"",location.pathname)
@@ -40,23 +41,13 @@ try{
  site=await resp.json()||structuredClone(defaults)
  if(preview)site=JSON.parse(sessionStorage.getItem('spPreview'))||site
 }catch(e){if(isEditor)throw e;site=structuredClone(defaults);rev=null}
-const company=site.Company
-if(company['Team heading']==='Meet the team' && company.People.every(p=>!('Introduction' in p)))company['Team heading']='Our Leadership'
-for(const p of company.People){
- const original=defaults.Company.People.find(v=>v.Name===p.Name)
- if(!('Introduction' in p)){
-  p.Visible=!!original?.Visible && p.Visible!==false
-  p.Introduction=original?.Introduction||''
- }
- p.LinkedIn??=''
-}
-site.Studio??=structuredClone(defaults.Studio);site.Contact.WhatsApp??='';for(let item of site.Media.Items)for(let k of ['Followers','Reach','Views','Period','Audience'])item[k]??='';for(let v of site.Services.Items)v.Deliverables??=defaults.Services.Items.find(s=>s.Name===v.Name)?.Deliverables||'';
+normalize(site,defaults)
 if(isEditor){
  await import('/editor.js').then(m=>m.editor(site,defaults,rev,safe))
 }else{
 const {Home:H,Brand:B,Contact:C,Services:S,Products:P,Company:Co,Media:M,Academy:A,Layout:L}=site
 const img=s=>/^data:image\/(png|jpeg|webp);base64,/.test(s)?safe(s):''
-const image=(v,c='cover')=>img(v)?`<img loading="lazy" decoding="async" class="${c}" src="${img(v)}" alt="">`:''
+const image=(v,c='cover')=>{const src=img(v);return src?`<img loading="lazy" decoding="async" class="${c}" src="${src}" alt="">`:''}
 const href=v=>/^https?:\/\//i.test(v)?safe(v):'#'
 const ext=(u,t)=>`<a href="${href(u)}" target="_blank" rel="noopener">${safe(t)} ↗</a>`
 const visible=list=>list.filter(i=>i.Visible)

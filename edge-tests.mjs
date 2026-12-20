@@ -94,3 +94,12 @@ test('Client profile only updates allowlisted personal fields with a signed-in c
   assert.deepEqual(await res.json(),{name:'User',business:'Studio',email:'me@example.org'})
  }
 })
+test('Notification links preserve only valid request IDs through login',async()=>{
+ const id='80000000-1234-4567-9123-123456781234'
+ for(const path of ['inbox.html','client.html']){
+  const response=await request('/'+path+'?request='+id+'&extra=private')
+  assert.equal(response.headers.get('location'),'/login.html?next='+path+'&request='+id)
+  const invalid=await request('/'+path+'?request=bad%26extra')
+  assert.equal(invalid.headers.get('location'),'/login.html?next='+path)
+ }
+})

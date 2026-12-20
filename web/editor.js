@@ -1,3 +1,4 @@
+import {normalize,reconcile} from './content.js'
 import {platforms,profileURL,iconFor} from './social.js'
 export function editor(site,defaults,rev,esc){
 const $=id=>document.getElementById(id)
@@ -80,6 +81,27 @@ $('fields').onclick=e=>{
 $('reset').onclick=()=>{if(confirm('Replace this section with its original content in the draft?')){site[tab]=structuredClone(defaults[tab]);draw()}}
 $('discard').onclick=()=>{if(confirm('Discard all unsaved edits?')){site=JSON.parse(saved);draw()}}
 $('preview').onclick=()=>{try{sessionStorage.setItem('spPreview',JSON.stringify(site));window.open('/?draft#'+(site[tab].Visible?tab.toLowerCase():'home'),'_blank')}catch{note('Preview storage is full. Reduce image sizes.')} }
+async function reviewConflict(){
+ const read=async path=>fetch(path,{cache:'no-store',signal:AbortSignal.timeout(15000)})
+ const r=await read('/content.json')
+ const version=r.headers.get('x-revision')
+ if(!r.ok||!version||!(await (await read('/session')).json()).admin)throw Error('Cannot refresh. Keep this tab open and sign in as admin in another tab.')
+ const latest=normalize(await r.json(),defaults)
+ const {draft,conflicts}=reconcile(JSON.parse(saved),site,latest)
+ if(conflicts.length){
+  const box=document.createElement('dialog')
+  box.innerHTML='<h3>Review simultaneous edits</h3><p>Choose which version of each section to keep. Other edits will be combined. Nothing will be published yet.</p><form method="dialog">'+conflicts.map((k,i)=>'<label>'+esc(tabs[k]||k)+'<select required name="pick'+i+'"><option value="">Choose a version</option><option value="remote">Use latest saved section</option><option value="local">Keep my entire section</option></select></label>').join('')+'<div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="btn" value="review">Review draft</button></div></form>'
+  document.body.append(box)
+  await new Promise(resolve=>{box.onclose=resolve;box.showModal()})
+  box.remove()
+  if(box.returnValue!=='review')return note('Draft unchanged. Export content to keep a copy.')
+  const choices=box.querySelectorAll('select')
+  conflicts.forEach((k,i)=>{if(choices[i].value==='remote')draft[k]=latest[k]})
+ }
+ saved=JSON.stringify(latest);site=draft;rev=version
+ go(conflicts[0]||tab)
+ note(dirty?'Draft updated with recent changes. Review before saving.':'Up to date with the latest save.')
+}
 $('commit').onclick=async()=>{
  for(let [name,obj] of Object.entries(site)){
  for(let item of [obj,...Object.values(obj).filter(Array.isArray).flat()]){
@@ -97,14 +119,15 @@ $('commit').onclick=async()=>{
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(site.Contact.Email)){go('Contact');note('Check the contact email.');return}
  busy=true;status()
  try{const body=JSON.stringify(site),r=await fetch('/content.json',{method:'PUT',headers:{'Content-Type':'application/json','x-revision':rev},body})
- if(!r.ok)throw Error(r.status===409?'Another edit was saved. Reload before editing again.':r.status===413?'Images too large. Remove or reduce them.':'Changes were not saved. Please retry.')
+ if(r.status===409){await reviewConflict();return}
+ if(!r.ok)throw Error([401,403].includes(r.status)?'Keep this tab open. Sign in as admin in another tab, then retry.':r.status===413?'Images too large. Remove or reduce them.':'Changes were not saved. Please retry.')
  rev=(await r.json()).version;try{localStorage.setItem("spPrevious",saved)}catch{}saved=body;note('Saved to your website.')
  }catch(e){note(e.message)}finally{busy=false;status()}
 }
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}}
 const actions=document.createElement('div');actions.className='adminActions';actions.innerHTML='<button id="history">Restore previous save</button><button id="export">Export content ↓</button><button id="assets">Image library</button>';document.querySelector('main').append(actions)
 $('export').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(site,null,2)],{type:'application/json'}));a.download='Solutions-Path-content.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
-$('history').onclick=()=>{const old=localStorage.getItem('spPrevious');if(!old)return note('No previous save in this browser yet.');if(confirm('Load the last saved backup as an editable draft?')){site=JSON.parse(old);go('Home')}}
+$('history').onclick=()=>{if(busy)return;const old=localStorage.getItem('spPrevious');if(!old)return note('No previous save in this browser yet.');if(confirm('Load the last saved backup as an editable draft?')){site=normalize(JSON.parse(old),defaults);go('Home')}}
 $('assets').onclick=()=>{let images=[...new Set(JSON.stringify(site).match(/data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/=]+/g)||[])];let box=document.createElement('dialog');box.innerHTML='<button class="btn" autofocus>Close</button><h3>Website images</h3><p>Select an image to download it for reuse.</p><div class="grid">'+images.map((src,i)=>`<a download="SP-${i+1}.${src.split('/')[1].split(';')[0]}" href="${src}"><img style="width:100%;height:150px;object-fit:contain" src="${src}" alt="Download image ${i+1}"></a>`).join('')+'</div>';document.body.append(box);box.querySelector('button').onclick=()=>box.close();box.onclose=()=>box.remove();box.showModal()}
 
 
@@ -128,7 +151,7 @@ export async function preparePhoto(file,limit,maxLength=1450000){
    canvas.getContext('2d').drawImage(im,0,0,canvas.width,canvas.height)
    for(const quality of [.87,.75,.64]){
     let data=canvas.toDataURL('image/webp',quality)
-    if(data.startsWith('data:image/png')&&/jpe?g|heic|heif/i.test(file.type))data=canvas.toDataURL('image/jpeg',quality)
+    if(data.startsWith('data:image/png')&&/jpe?g|heic|heif/i.test(file.type||file.name))data=canvas.toDataURL('image/jpeg',quality)
     if(/^data:image\/(webp|png|jpeg);base64,/.test(data)&&data.length<=maxLength)return data
    }
   }

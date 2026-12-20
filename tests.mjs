@@ -303,3 +303,37 @@ test('Billing events are summarized, with no mail for unchanged records',()=>{
  assert.equal(noticeFor({},{invoiceHistory:[{}]}),'Invoice updated')
  assert.equal(noticeFor({},{notes:[{}]}),'New message in your workspace')
 })
+
+import {normalize,reconcile} from './web/content.js'
+test('Founder website appears on legacy records and respects removal',()=>{
+ const site=structuredClone(data),p=site.Company.People[0]
+ delete p.Website
+ normalize(site,data)
+ assert.equal(p.Website,'https://rautpradeep.com.np/')
+ p.Website=''
+ normalize(site,data)
+ assert.equal(p.Website,'')
+ assert.ok(!site.Company.People[1].Website)
+})
+test('Concurrent CMS edits keep remote content and local edits in separate sections',()=>{
+ const base={Home:{Headline:'A'},Company:{People:[]}}
+ const local={...base,Company:{People:[{Name:'A'}]}}
+ const remote={...base,Home:{Headline:'B'}}
+ const {draft,conflicts}=reconcile(base,local,remote)
+ assert.deepEqual(conflicts,[])
+ assert.deepEqual(draft,{Home:remote.Home,Company:local.Company})
+ draft.Home.Headline='C'
+ assert.equal(remote.Home.Headline,'B')
+})
+test('Simultaneous team list changes require a choice, identical saves do not',()=>{
+ const base={Company:{People:[]}},local={Company:{People:['A']}},remote={Company:{People:['B']}}
+ assert.deepEqual(reconcile(base,local,remote).conflicts,['Company'])
+ assert.deepEqual(reconcile(base,local,local).conflicts,[])
+})
+test('Support notification replies go to support and exclude message contents',async()=>{
+ const row={id:'id',owner_id:'user',revision:3,payload:{type:'Support',notes:[{body:'confidential'}]}}
+ let mail
+ await notify({row,before:{},staff:true,key:'fixture',lookup:async()=>({id:'user',email:'person@example.org',email_confirmed_at:true}),send:async(url,opts)=>{mail=JSON.parse(opts.body);return Response.json({})}})
+ assert.equal(mail.reply_to,'support@solutionspathtechnology.com.np')
+ assert.doesNotMatch(mail.text,/confidential/)
+})

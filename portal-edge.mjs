@@ -21,7 +21,9 @@ export default async function portal(req){
   const page=path.match(/^\/(admin|client|inbox)(?:\.html)?$/)?.[1]
   if(page){
    if(!get)return fail(405)
-   const login='/login.html?next='+page+'.html'
+   const ref=new URL(req.url,origin).searchParams.get('request')
+  const suffix=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(ref)?'&request='+ref:''
+   const login='/login.html?next='+page+'.html'+suffix
    if(!token)return redirect(login)
    const r=await session(token)
    if(r.status===401){cookie('',0);return redirect(login)}

@@ -73,7 +73,10 @@ async function run(action){
    f.elements.password.value=''
    return notice('This account has client access only. Use your administrator email or open the client portal.')
   }
-  location.replace(staff?'/'+next:next==='client.html'||!data.admin?'/client.html':'/admin.html')
+  const ref=params.get('request')
+  const suffix=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(ref)?'?request='+ref:''
+  const target=staff?'/'+next:next==='client.html'||!data.admin?'/client.html':'/admin.html'
+  location.replace(target+(target==='/admin.html'?'':suffix))
  }catch{notice('Could not reach the portal. Check your connection and try again.')}
  finally{submit.disabled=toggle.disabled=false;resend.disabled=waiting>0}
 }

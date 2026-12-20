@@ -89,8 +89,10 @@ export const server=http.createServer(async(req,res)=>{
    const session=token?await backend('/session',token):null
    const {signedIn,admin}=session?.ok?await session.json():{}
    if(path==='/defaults.json'&&get)return send(admin?defaults:published(defaults))
-   if(!signedIn)return redirect('/login.html?next='+file)
-   if(file!=='client.html'&&!admin)return redirect('/login.html?next='+file+'&reason=staff')
+   const ref=new URL(req.url,origin).searchParams.get('request')
+  const suffix=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(ref)?'&request='+ref:''
+   if(!signedIn)return redirect('/login.html?next='+file+suffix)
+   if(file!=='client.html'&&!admin)return redirect('/login.html?next='+file+suffix+'&reason=staff')
    return send(fs.readFileSync('web/'+file),200,mime.html)
   }
   check(['/content.json','/session','/api/dashboard'].includes(path)||/^\/api\/requests(?:\/[a-f0-9-]{36})?$/.test(path),404)
