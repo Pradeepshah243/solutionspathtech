@@ -76,6 +76,21 @@ export default async function portal(req){
    cookie(a.access_token,Math.min(3600,Math.floor(a.expires_in)))
    return json({signedIn:true,admin:!!user.admin})
   }
+  if(path==='/api/profile'){
+   if(!token)return fail(401)
+   if(!['GET','PUT'].includes(method))return fail(405)
+   let body
+   if(!get){
+    if(!req.headers.get('content-type')?.includes('application/json')||Number(req.headers.get('content-length'))>2048)return fail()
+    const {name,business}=await req.json()
+    if(typeof name!=='string'||!name.trim()||name.length>70||typeof business!=='string'||business.length>70)return fail()
+    body=JSON.stringify({data:{sp_name:name.trim(),sp_business:business.trim()}})
+   }
+   const r=await call('/auth/v1/user',token,method,body,{'Content-Type':'application/json'})
+   if(!r.ok)return fail(r.status===401||r.status===403?401:502)
+   const u=await r.json(),m=u.user_metadata||{}
+   return json({email:u.email,name:typeof m.sp_name==='string'?m.sp_name:'',business:typeof m.sp_business==='string'?m.sp_business:''})
+  }
   if(path==='/session'&&get&&!token)return json({signedIn:false,admin:false})
   if(!(get&&['/session','/api/dashboard'].includes(path)||path==='/content.json'&&['GET','PUT'].includes(method)||/^\/api\/requests(?:\/[a-f0-9-]{36})?$/.test(path)&&['GET','POST','PUT','DELETE'].includes(method)))return fail(404)
   if(!token&&!(get&&path==='/content.json'))return fail(401)

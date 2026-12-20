@@ -81,6 +81,10 @@ export const server=http.createServer(async(req,res)=>{
    return send(session)
   }
   if(path==='/session'&&method==='DELETE'){set('',0);return send({signedOut:true})}
+  if(path==='/api/profile'){
+   const r=await authRoute(new Request(origin+path,{method,headers:{origin,cookie:token?'__Host-sp='+token:'','content-type':req.headers['content-type']||''},body:get?undefined:await limited(req)}))
+   return send(await r.json(),r.status)
+  }
   if(portal||path==='/defaults.json'){
    const session=token?await backend('/session',token):null
    const {signedIn,admin}=session?.ok?await session.json():{}

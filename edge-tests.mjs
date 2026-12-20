@@ -77,3 +77,20 @@ test('Robots and sitemap are scoped to production',()=>{
  assert.equal(fs.readFileSync('dist/robots.txt','utf8').includes('Disallow: /'),!production)
  assert.equal(fs.readFileSync('dist/index.html','utf8').includes('rel="canonical"'),production)
 })
+test('Client profile only updates allowlisted personal fields with a signed-in cookie',async t=>{
+ const old=global.fetch;t.after(()=>global.fetch=old)
+ const payload=JSON.stringify({name:' User ',business:'Studio',email:'other@example.net',admin:true})
+ assert.equal((await request('/api/profile')).status,401)
+ assert.equal((await request('/api/profile','PUT','__Host-sp=user',payload,'https://other.example')).status,403)
+ global.fetch=async(url,opt)=>{
+  assert.match(url,/\/auth\/v1\/user$/)
+  assert.equal(opt.headers.Authorization,'Bearer user')
+  if(opt.method==='PUT')assert.deepEqual(JSON.parse(opt.body),{data:{sp_name:'User',sp_business:'Studio'}})
+  return Response.json({email:'me@example.org',user_metadata:{sp_name:'User',sp_business:'Studio',secret:'excluded'}})
+ }
+ for(const method of ['GET','PUT']){
+  const res=await request('/api/profile',method,'__Host-sp=user',method==='GET'?undefined:payload)
+  assert.match(res.headers.get('cache-control'),/no-store/)
+  assert.deepEqual(await res.json(),{name:'User',business:'Studio',email:'me@example.org'})
+ }
+})

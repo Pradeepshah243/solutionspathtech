@@ -113,3 +113,9 @@ dialog .billrows span,dialog .billrows b,.books strong,.books small{overflow-wra
  dialog .billrows>div{gap:6px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}
+.profileIcons{display:flex;flex-wrap:wrap;gap:7px;margin-block:8px}
+.profileIcons a{display:inline-grid;place-items:center;min-height:42px;min-width:42px;border:1px solid var(--line);border-radius:50%;color:var(--b)}
+.profileIcons a:hover,.profileIcons a:focus-visible{color:white;background:var(--b)}
+.night .profileIcons a{color:#c5d6ff}
+.leaderActions .profileIcons{flex-basis:100%;margin:0}
+.leaderActions:has(.profileIcons){gap:12px}

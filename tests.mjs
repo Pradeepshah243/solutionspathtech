@@ -240,3 +240,33 @@ test('CMS compresses large encoded images before rejecting a small source',async
  assert.equal(attempts,4)
  assert.equal(closed,true)
 })
+
+test('Team profile shows only supplied, valid website and platform links',async()=>{
+ const {profileURL,profileIcons,platforms}=await import('./web/social.js')
+ assert.equal(profileURL('Website','example.org'),'https://example.org/')
+ assert.equal(profileURL('Facebook','https://facebook.com.example.org/page'),'')
+ assert.equal(profileURL('Instagram','https://instagram.com@other.test/abc'),'')
+ assert.equal(profileURL('Website','javascript:alert(1)'),'')
+ assert.equal(profileURL('Website','data:text/html,Hello'),'')
+ assert.equal(profileURL('X','twitter.com/test'),'https://twitter.com/test')
+ assert.equal(profileIcons({Name:'User'},String),'')
+ const icons=profileIcons({Name:'User',Website:'example.org',LinkedIn:'linkedin.com/in/test',GitHub:'https://example.org'},String)
+ assert.equal(icons.match(/<svg/g).length,2)
+ assert.equal(platforms.length,8)
+ assert.match(icons,/noopener noreferrer/)
+})
+test('JPEG fallback for browsers that encode WebP as PNG',async t=>{
+ const {preparePhoto}=await import('./web/editor.js')
+ t.after(()=>{delete global.document;delete global.createImageBitmap})
+ global.createImageBitmap=async()=>({width:4032,height:3024,close(){}})
+ let canvas
+ global.document={createElement:()=>canvas={getContext:()=>({drawImage(){}}),toDataURL(format){return format==='image/webp'?'data:image/png;base64,'+'A'.repeat(1600000):'data:image/jpeg;base64,abcd'}}}
+ assert.equal(await preparePhoto({type:'image/jpeg',size:1000000},900,360000),'data:image/jpeg;base64,abcd')
+ assert.equal(canvas.width,900)
+ assert.equal(canvas.height,675)
+})
+test('Admin history orders recorded events by Nepal calendar date',async()=>{
+ const {activity}=await import('./web/overview.js')
+ const events=activity([{created:'2026-12-18T20:00:00Z',payments:[{date:'2026-12-20',amount:'100'}],invoiceHistory:[{kind:'return',date:'2026-12-21',amount:'50'}]}])
+ assert.deepEqual(events.map(e=>e.date),['2026-12-21','2026-12-20','2026-12-19'])
+})

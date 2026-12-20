@@ -1,3 +1,4 @@
+import {profileIcons} from './social.js'
 import {price,ledger,docNo,today,matchInvoice,invoiceSummary,cents,canTrash,fiscalYear} from './billing.js'
 if(new URLSearchParams(location.hash.slice(1)).get('type')!=='recovery'&&/^#(access_token=|error=)/.test(location.hash))history.replaceState(null,"",location.pathname)
 const isEditor=document.body.dataset.page==='admin'&&location.hash==='#cms'
@@ -75,9 +76,6 @@ document.querySelector('footer small').textContent=C.Copyright
 function filter(i){if(i>2||!$('filters'))return;$('filters').innerHTML=tabs.map((n,j)=>`<button class="${i===j?'on':''}" onclick="filter(${j})">${safe(n)}</button>`).join('')
 $('offer').innerHTML=list[i].map((a,j)=>`<article class="tile">${image(a.Image)||icon(i)}<h3>${safe(a.Name)}</h3><p>${safe(a.Description)}</p><button class="link" onclick="detail(${i},${j})">Explore service ↗</button></article>`).join('')||'<p>Contact us for details.</p>'}
 const studioData=site.Studio,art=visible(studioData.Articles),people=visible(Co.People)
-function linkedin(p){
- return /^https:\/\/(?:www\.)?linkedin\.com\/in\/[^/?#]+/i.test(p.LinkedIn.trim())?ext(p.LinkedIn.trim(),'LinkedIn'):''
-}
 function teamSection(){
  const intro=`<div class="teamIntro"><div><div class="label">${safe(Co.Label)}</div><h2>${safe(people.length?Co['Team heading']:Co.Heading)}</h2></div>
  <div>${people.length?`<b>${safe(Co.Heading.replaceAll('\n',' '))}</b>`:''}<p>${safe(Co.Description)}</p></div></div>`
@@ -88,11 +86,11 @@ function teamSection(){
  <button class="headshot" aria-label="View profile for ${safe(p.Name)}" onclick="person(${i})">${image(p.Image,'leaderPhoto')||safe(p.Name.slice(0,1))}</button>
  <div><h3>${safe(p.Name)}</h3><strong>${safe(p.Role)}</strong>
  <p>${safe(p.Introduction)}</p>
- <div class="leaderActions"><button class="link" onclick="person(${i})">View profile ↗</button>${linkedin(p)}</div></div></article>`).join('')}</div>`+links
+ <div class="leaderActions"><button class="link" onclick="person(${i})">View profile ↗</button>${profileIcons(p,safe)}</div></div></article>`).join('')}</div>`+links
 }
 function studio(){return `<section class="wrap" id="insights"><div class="label">${safe(studioData.Label)}</div><h2>${safe(studioData.Heading)}</h2><div class="grid">${art.map((a,i)=>`<button class="tile" onclick="article(${i})">${image(a.Image)}<h3>${safe(a.Name)}</h3><span class="link">Read article ↗</span></button>`).join('')}</div>${visible(studioData.Reviews).map(a=>`<blockquote>${image(a.Image,'avatar')} “${safe(a.Description)}”<small>${safe(a.Name)} · ${safe(a.Role)}</small></blockquote>`).join('')}</section>`}
 function detail(i,j){const a=list[i][j];show(a.Name,`${image(a.Image)}<p>${safe(a.Description)}</p><h3>Scope</h3><p>${safe(a.Deliverables||'Tailored to your brief.')}</p><button class="btn" id="discuss">Discuss this service ↗</button>`);$('discuss').onclick=()=>a.Booking&&M.Visible?ads():ask(a.Name)}
-function person(i){const v=people[i];show(v.Name,image(v.Image,'bio')+'<h3>'+safe(v.Role)+'</h3><p>'+safe(v.Introduction)+'</p>'+linkedin(v)+' <button class="link" onclick="ask()">Contact the team ↗</button>')}
+function person(i){const v=people[i];show(v.Name,image(v.Image,'bio')+'<h3>'+safe(v.Role)+'</h3><p>'+safe(v.Introduction)+'</p>'+profileIcons(v,safe)+' <button class="link" onclick="ask()">Contact the team ↗</button>')}
 function article(i){show(art[i].Name,image(art[i].Image)+'<p>'+safe(art[i].Description)+'</p>')}
 function careers(){const jobs=visible(studioData.Openings);show('Careers & internships',jobs.map((v,i)=>`<h3>${safe(v.Name)}</h3><p>${safe(v.Description)}</p><button class="link" data-job="${i}">Express interest ↗</button>`).join('')||'<p>No listings at present.</p>');panel.querySelectorAll('[data-job]').forEach(b=>b.onclick=()=>form('Careers','Career enquiry',select('Interest',jobs.map(j=>j.Name),+b.dataset.job)))}
 function guide(){show('How can we help?',`<p>Choose a topic for a quick answer.</p><div class="lines"><button onclick="ask()">Discuss a software project</button>${M.Visible?'<a href="/media.html">Compare media placements ↗</a>':''}${A.Visible?'<a href="/#academy" onclick="modal.close()">Find training</a>':''}<button onclick="support()">Request support</button></div>`)}
@@ -171,11 +169,43 @@ function campaignReport(d){
 }
 
 
+async function readProfile(){
+ return (await call('/api/profile',{cache:'no-store',signal:AbortSignal.timeout(12000)})).json()
+}
+window.myProfile=async()=>{
+ show('My profile','<p id="profileWait">Loading your contact details…</p>')
+ const target=$('profileWait')
+ try{
+  const info=await readProfile()
+  if(!target.isConnected||!modal.open)return
+  show('My profile','<p>'+safe(info.email)+'</p><form id="account"><label>Full name<input name="fullName" autocomplete="name" maxlength="70" required></label><label>Business (optional)<input name="business" autocomplete="organization" maxlength="70"></label><p>New requests will use these contact details. Existing invoices stay unchanged.</p><button class="btn">Save profile</button><p role="status" id="profileResult"></p></form>')
+  const f=$('account'),feedback=$('profileResult'),save=f.querySelector('button')
+  f.elements.fullName.value=info.name;f.elements.business.value=info.business
+  f.onsubmit=async e=>{
+   e.preventDefault()
+   const name=f.elements.fullName.value.trim(),business=f.elements.business.value.trim()
+   if(!name){feedback.textContent='Enter your name.';return}
+   save.disabled=true
+   try{
+    await call('/api/profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,business})})
+    feedback.textContent='Profile saved.'
+   }catch(err){feedback.textContent=err.message}
+   finally{save.disabled=false}
+  }
+ }catch{target.textContent='Could not load profile. Check your connection or sign in again.'}
+}
 async function form(type,n,fields){
  if(home)Object.assign(auth,await session)
  if(!auth.signedIn)return show('Sign in to continue','<p>Sign in before submitting a request or sharing an attachment.</p><a class="btn" href="/login.html">Sign in →</a>')
  show(n,'<p class="notice">Your details and files will be shared with Solutions Path for review.</p><form>'+fields+'<label>Name or business<input name="Name" required maxlength="70" pattern=".*\\S.*"></label><label>Email<input name="Email" required type="email" placeholder="name@example.com"></label><label>Details<textarea name="Details" required maxlength="800"></textarea></label><label>Optional file · 20 MB max<input type="file" id="uploadBrief" accept="image/png,image/jpeg,image/webp,application/pdf,video/mp4,video/quicktime"></label><button class="btn">Submit request ↗</button></form>')
-panel.querySelector('form').onsubmit=async e=>{e.preventDefault()
+const requestForm=panel.querySelector('form')
+ if(!auth.admin)readProfile().then(p=>{
+  if(!requestForm.isConnected)return
+  const {Name,Email}=requestForm.elements
+  if(!Name.value&&!Name.matches(':focus'))Name.value=p.business||p.name
+  if(!Email.value&&!Email.matches(':focus'))Email.value=p.email
+ }).catch(()=>{})
+ requestForm.onsubmit=async e=>{e.preventDefault()
  const f=$('uploadBrief').files[0],fields=Object.fromEntries(new FormData(e.target))
  if(f){
  if(!['image/png','image/jpeg','image/webp','application/pdf','video/mp4','video/quicktime'].includes(f.type)||f.size>20971520)return alert('Choose a JPG, PNG, WebP, PDF, MP4 or MOV up to 20 MB.')
@@ -424,7 +454,7 @@ function render(){
  if(category==='Invoices')subset=subset.filter(d=>!d.trashed)
  let content=category==='Media kit'?kit():category==='Rate card'?'<div class="board">'+visible(M.Packages).map((v,i)=>`<button class="request" onclick="ads(0);if(document.querySelector('select[name=Package]'))document.querySelector('select[name=Package]').selectedIndex=${i}"><strong>${safe(v.Name)}</strong><span>${safe(v['Rate (optional)']||'Request a quote')}</span>↗</button>`).join('')+'</div>':category==='Calendar'?calendar():`<div class="board"><div class="bar"><h3>${category==='All'?'Recent requests':category}</h3><input id="find" type="search" placeholder="Search requests" aria-label="Search requests"></div><div id="results">${rows(subset)}</div></div>`
  if(media&&!M.Visible)content='<div class="board">Media is currently hidden in the CMS.</div>'
- desk.innerHTML=`<div class="wrap"><div class="porthead"><div class="row"><a href="/client.html">Client portal</a><a href="/media.html">Media</a>${auth.admin?'<a href="/inbox.html">Enquiries</a><a href="/admin.html">Dashboard</a><a href="/admin.html#cms">CMS ↗</a>':''}${auth.signedIn?'<button onclick="signOut()">Sign out</button>':'<a href="/login.html">Sign in</a>'}</div><h2>${heading}</h2><p>${media?'Compare placements or open Campaigns to review bookings.':admin?'Review requests, prepare quotes and update project status.':'Track projects, review estimates and follow up with the studio.'}</p><div class="actions">${media?btn('Print media kit','printKit()','btn alt'):btn('New project +','ask()')}${M.Visible?btn('Book an ad ↗','ads()','btn alt'):''}${client?btn('Get support','support()','btn alt'):''}</div></div><p class="caption">${auth.signedIn?(auth.admin?'Studio administrator':'Your client workspace'):'Sign in to manage requests.'}</p><p class="caption"><span id="syncState" role="status">${safe(syncState)}</span> &nbsp; <button style="color:var(--b);font-weight:bold" onclick="sync()">Refresh ↻</button></p>
+ desk.innerHTML=`<div class="wrap"><div class="porthead"><div class="row"><a href="/client.html">Client portal</a>${client&&auth.signedIn?'<button onclick="myProfile()">My profile</button>':''}<a href="/media.html">Media</a>${auth.admin?'<a href="/inbox.html">Enquiries</a><a href="/admin.html">Dashboard</a><a href="/admin.html#cms">CMS ↗</a>':''}${auth.signedIn?'<button onclick="signOut()">Sign out</button>':'<a href="/login.html">Sign in</a>'}</div><h2>${heading}</h2><p>${media?'Compare placements or open Campaigns to review bookings.':admin?'Review requests, prepare quotes and update project status.':'Track projects, review estimates and follow up with the studio.'}</p><div class="actions">${media?btn('Print media kit','printKit()','btn alt'):btn('New project +','ask()')}${M.Visible?btn('Book an ad ↗','ads()','btn alt'):''}${client?btn('Get support','support()','btn alt'):''}</div></div><p class="caption">${auth.signedIn?(auth.admin?'Studio administrator':'Your client workspace'):'Sign in to manage requests.'}</p><p class="caption"><span id="syncState" role="status">${safe(syncState)}</span> &nbsp; <button style="color:var(--b);font-weight:bold" onclick="sync()">Refresh ↻</button></p>
  ${media?'':stats([['Requests',data.length],['Active',active.length],['Quotes',quotes.length],['Campaigns',adList.length]])}
  <div class="tabs">${tabs.map(t=>btn(t,'changeCategory(this.textContent)',t===category?'on':'off')).join('')}</div>${content}</div>`
  if(category==='Invoices'){

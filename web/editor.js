@@ -1,3 +1,4 @@
+import {platforms,profileURL,iconFor} from './social.js'
 export function editor(site,defaults,rev,esc){
 const $=id=>document.getElementById(id)
 
@@ -16,12 +17,20 @@ $('jump').onchange=e=>go(e.target.value)
 function field(o,key){
  const v=o[key],id=map.push([o,key])-1,attr='data-field="'+id+'"'
  if(typeof v==='boolean')return `<label class="toggle"><input type="checkbox" ${attr} ${v?'checked':''}>${key}</label>`
- if(key==='Logo'||key==='Image')return `<div class="upload"><img src="${esc(v|| (key==='Logo'?'/SP.svg':o===site.Home?'/path.webp':'/SP.svg'))}" alt="" ${!v&&key==='Image'&&o!==site.Home?'hidden':''}><label>${key} · JPG, PNG or WebP<input type="file" accept="image/png,image/jpeg,image/webp" ${attr}></label>${v?`<button data-clear="${id}">Remove</button>`:''}</div>`
+ if(key==='Logo'||key==='Image')return `<div class="upload"><img src="${esc(v|| (key==='Logo'?'/SP.svg':o===site.Home?'/path.webp':'/SP.svg'))}" alt="" ${!v&&key==='Image'&&o!==site.Home?'hidden':''}><label>${key} · Photo · up to 10 MB<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.heic,.heif,.webp,.png" ${attr}><small role="status">JPG, PNG, WebP or device-supported HEIC</small></label>${v?`<button data-clear="${id}">Remove</button>`:''}</div>`
  if(key==='Category')return `<label>Category<select ${attr}>${site.Services.Tabs.map((a,i)=>`<option value="${i}" ${i===v?'selected':''}>${esc(a.Name)}</option>`).join('')}</select></label>`
  if(['Heading','Features','Description','Meta description','Deliverables'].includes(key))return `<label>${key}${key==='Features'?' · one per line':''}<textarea ${attr} maxlength="1600">${esc(v)}</textarea></label>`
  return `<label>${key}<input ${attr} type="${key==='Accent'?'color':key==='Email'?'email':key==='URL'?'url':'text'}" value="${esc(v)}" maxlength="250"></label>`
 }
-const fields=o=>Object.keys(o).filter(k=>!Array.isArray(o[k])).map(k=>field(o,k)).join('')
+function fields(o){
+ const person=site.Company.People.includes(o)
+ const base=Object.keys(o).filter(k=>!Array.isArray(o[k])&&(!person||!platforms.includes(k))).map(k=>field(o,k)).join('')
+ if(!person)return base
+ return base+'<fieldset class="socialFields"><legend>Website & social profiles</legend><p>Optional. Only filled links appear on public profiles.</p>'+platforms.map(k=>{
+  const id=map.push([o,k])-1
+  return '<label><span>'+iconFor(k)+k+'</span><input data-field="'+id+'" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="500" placeholder="https://…" value="'+esc(o[k]||'')+'"></label>'
+ }).join('')+'</fieldset>'
+}
 function draw(){
  map=[];$('title').textContent=tabs[tab];$('jump').value=tab
  $('hint').textContent=({Home:'Edit the opening message, buttons and main image.',Layout:'Move sections to change both the homepage and menu order. Edit menu labels inside each section.',Media:'Manage publications and the packages shown in the ad request form.',Brand:'Set the logo, accent colour and page metadata. Maintenance mode replaces the homepage with a notice.',Products:'Manage project status and planned features. Enable Calculator only for Ceiling Pro.'})[tab]||'Edit this section, preview your changes and save to your website.'
@@ -39,20 +48,29 @@ $('fields').onchange=async e=>{
  let [o,k]=map[t.dataset.field]
  const file=t.files[0]
  t.value=''
- if(file.size>10000000)return note('This file exceeds 10 MB. Choose a smaller image.')
- if(!['image/png','image/jpeg','image/webp'].includes(file.type)&&!(!file.type&&/\.(jpe?g|png|webp)$/i.test(file.name)))return note('Export your photo as JPG, PNG or WebP first.')
- if(busy)return note('Please wait for the current operation.')
+ const feedback=t.parentElement.querySelector('small')
+ const report=message=>{feedback.textContent=message;note(message)}
+ if(file.size>10*1024*1024)return report('This file exceeds 10 MB. Choose a smaller image.')
+ if(!/^(image\/(png|jpe?g|webp|heic|heif))$/i.test(file.type)&&!/[.](jpe?g|png|webp|heic|heif)$/i.test(file.name))return report('Choose a JPG, PNG, WebP or HEIC photo.')
+ if(busy)return report('Please wait for the current operation.')
  busy=true;status()
+ $('state').textContent='Preparing photo…'
+ feedback.textContent='Preparing preview…'
+ const person=site.Company.People.includes(o)
  try{
-  const image=await preparePhoto(file,k==='Logo'?600:1400)
-  if(t.isConnected){o[k]=image;draw();note('Image ready. Save changes to publish.')}
-  else note('Editor changed. Select the photo again.')
- }catch{note('Cannot read this photo. Re-export it as JPG or PNG and try again.')}
+  const image=await preparePhoto(file,k==='Logo'?600:person?900:1400,person?360000:1450000)
+  if(!t.isConnected)return note('Editor changed. Select the photo again.')
+  o[k]=image
+  const wrap=t.closest('.upload'),photo=wrap.querySelector('img')
+  photo.src=image;photo.hidden=false
+  if(!wrap.querySelector('[data-clear]'))wrap.insertAdjacentHTML('beforeend','<button data-clear="'+t.dataset.field+'">Remove</button>')
+  report('Photo ready · '+Math.ceil(image.length*.75/1024)+' KB. Save changes to publish.')
+ }catch{report('Cannot decode this photo on this device. Export it as JPEG and retry.')}
  finally{busy=false;status()}
 }
 $('fields').onclick=e=>{
  let b=e.target.closest('button');if(!b)return
- if(b.dataset.clear){let [o,k]=map[b.dataset.clear];o[k]='';draw();return}
+ if(b.hasAttribute('data-clear')){let [o,k]=map[b.dataset.clear];o[k]='';draw();return}
  let {list,op}=b.dataset,a=site[tab][list],i=Number(b.dataset.i)
  if(op==='remove'){if(!confirm('Remove this item from your draft?'))return;a.splice(i,1)}
  else if(op==='add'){let v=structuredClone(defaults[tab][list][0]);for(let k of Object.keys(v))if(typeof v[k]==='string')v[k]='';a.push(v);i=a.length-1}
@@ -66,6 +84,14 @@ $('commit').onclick=async()=>{
  for(let [name,obj] of Object.entries(site)){
  for(let item of [obj,...Object.values(obj).filter(Array.isArray).flat()]){
  for(let k of ['Name','Navigation','Headline','Email','Heading'])if(k in item&&!item[k].trim()){go(name);note('Please complete '+k+' before saving.');return}
+ if(site.Company.People.includes(item))for(const key of platforms){
+  if(item[key]?.trim()&&!profileURL(key,item[key])){
+   go('Company')
+   const index=map.findIndex(([obj,k])=>obj===item&&k===key)
+   document.querySelector('[data-field="'+index+'"]')?.focus()
+   return note('Check the '+key+' link for '+item.Name+'. Paste the complete profile URL.')
+  }
+ }
  if(item.URL&&!/^https?:\/\/[^\s]+$/i.test(item.URL)){go(name);note('Use a full link beginning with https://');return}
  }}
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(site.Contact.Email)){go('Contact');note('Check the contact email.');return}
@@ -86,9 +112,9 @@ window.onhashchange=()=>location.reload()
 draw()
 }
 
-export async function preparePhoto(file,limit){
+export async function preparePhoto(file,limit,maxLength=1450000){
  let im
- try{im=await createImageBitmap(file)}
+ try{im=await createImageBitmap(file,{imageOrientation:"from-image"})}
  catch{
   const url=URL.createObjectURL(file)
   try{im=new Image();im.src=url;await im.decode()}finally{URL.revokeObjectURL(url)}
@@ -101,8 +127,9 @@ export async function preparePhoto(file,limit){
    canvas.height=Math.max(1,Math.round(im.height*scale))
    canvas.getContext('2d').drawImage(im,0,0,canvas.width,canvas.height)
    for(const quality of [.87,.75,.64]){
-    const data=canvas.toDataURL('image/webp',quality)
-    if(/^data:image\/(webp|png);base64,/.test(data)&&data.length<=1450000)return data
+    let data=canvas.toDataURL('image/webp',quality)
+    if(data.startsWith('data:image/png')&&/jpe?g|heic|heif/i.test(file.type))data=canvas.toDataURL('image/jpeg',quality)
+    if(/^data:image\/(webp|png|jpeg);base64,/.test(data)&&data.length<=maxLength)return data
    }
   }
   throw Error('Image conversion failed')
