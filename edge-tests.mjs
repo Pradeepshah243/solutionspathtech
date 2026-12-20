@@ -21,7 +21,9 @@ test('Login creates a host-only cookie, authorizes admin and keeps client separa
  const cookie=r.headers.get('set-cookie')
  assert.match(cookie,/Secure; HttpOnly; SameSite=Lax/)
  assert.match(await (await request('/admin.html','GET',cookie.split(';')[0])).text(),/Opening your workspace/)
- assert.equal((await request('/inbox.html','GET','__Host-sp=client')).headers.get('location'),'/client.html')
+ assert.equal((await request('/admin.html','GET','__Host-sp=client')).headers.get('location'),'/login.html?next=admin.html&reason=staff')
+ assert.equal((await request('/client.html','GET','__Host-sp=client')).status,200)
+ assert.equal((await request('/inbox.html','GET','__Host-sp=client')).headers.get('location'),'/login.html?next=inbox.html&reason=staff')
 })
 test('20 MiB multipart passes through and attachment returns as a stream',async t=>{
  const orig=global.fetch;t.after(()=>global.fetch=orig)

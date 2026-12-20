@@ -1,10 +1,12 @@
 import {price,ledger,docNo,today} from './billing.js'
 if(/^#(access_token=|error=)/.test(location.hash))history.replaceState(null,"",location.pathname)
 const isEditor=document.body.dataset.page==='admin'&&location.hash==='#cms'
+const home=!document.body.dataset.page && location.search!=='?draft'
+const session=isEditor?Promise.resolve({signedIn:true,admin:true}):fetch('/session',{signal:AbortSignal.timeout(15000)}).then(r=>r.json()).catch(()=>({signedIn:false,admin:false}))
 const [auth,defaults,content]=await Promise.all([
- isEditor?{signedIn:true,admin:true}:fetch('/session').then(r=>r.json()),
+ home?{signedIn:false,admin:false}:session,
  fetch('/defaults.json').then(r=>r.json()),
- fetch('/content.json').catch(()=>null)
+ fetch('/content.json',home?{credentials:'omit',signal:AbortSignal.timeout(7000)}:{}).catch(()=>null)
 ])
 window.signOut=async()=>{
  if(!confirm('Sign out and discard any unsaved changes?'))return
@@ -102,7 +104,7 @@ function section(k){
  return `<section id="${k.toLowerCase()}" class="${style}"><div class="wrap">${inner}</div></section>`
 }
 if(!document.body.dataset.page){
-$('publicSite').innerHTML=`<section id="home" class="hero"><div class="wrap"><div class="intro"><div class="label">${safe(H.Label)}</div><h1>${safe(H.Headline)}<br><em>${safe(H.Highlight)}</em></h1><p>${safe(H.Description)}</p><div class="actions"><button class="btn" onclick="ask()">${safe(H['Primary button'])} ↗</button>${S.Visible?'<a class="btn alt" href="#services">'+safe(H['Secondary button'])+' ↓</a>':''}</div></div><div class="art"><img src="${img(H.Image)||'/path.png'}" alt=""></div></div></section>`+
+$('publicSite').innerHTML=`<section id="home" class="hero"><div class="wrap"><div class="intro"><div class="label">${safe(H.Label)}</div><h1>${safe(H.Headline)}<br><em>${safe(H.Highlight)}</em></h1><p>${safe(H.Description)}</p><div class="actions"><button class="btn" onclick="ask()">${safe(H['Primary button'])} ↗</button>${S.Visible?'<a class="btn alt" href="#services">'+safe(H['Secondary button'])+' ↓</a>':''}</div></div><div class="art"><img src="${img(H.Image)||'/path.webp'}" alt=""></div></div></section>`+
 (H.Shortcuts?'<div class="strip"><div class="wrap grid">'+L.Shortcuts.map((v,i)=>{const k=['Services','Services','Media','Academy'][i];return site[k].Visible?`<a href="#${k.toLowerCase()}" onclick="filter(${i})">${icon(i)}<span>${safe(v.Name)}<small>${safe(v.Subtitle)}</small></span></a>`:''}).join('')+'</div></div>':'')+order.map(section).join('')
 filter(0)
 if(site.Studio.Visible)$('publicSite').insertAdjacentHTML('beforeend',studio())
@@ -161,7 +163,8 @@ function campaignReport(d){
 }
 
 
-function form(type,n,fields){
+async function form(type,n,fields){
+ if(home)Object.assign(auth,await session)
  if(!auth.signedIn)return show('Sign in to continue','<p>Sign in before submitting a request or sharing an attachment.</p><a class="btn" href="/login.html">Sign in →</a>')
  show(n,'<p class="notice">Your details and files will be shared with Solutions Path for review.</p><form>'+fields+'<label>Name or business<input name="Name" required maxlength="70" pattern=".*\\S.*"></label><label>Email<input name="Email" required type="email" placeholder="name@example.com"></label><label>Details<textarea name="Details" required maxlength="800"></textarea></label><label>Optional file · 20 MB max<input type="file" id="uploadBrief" accept="image/png,image/jpeg,image/webp,application/pdf,video/mp4,video/quicktime"></label><button class="btn">Submit request ↗</button></form>')
 panel.querySelector('form').onsubmit=async e=>{e.preventDefault()
@@ -315,13 +318,15 @@ try{if(localStorage.getItem('spTheme')==='night')document.body.classList.add('ni
 document.querySelector('footer .row').insertAdjacentHTML('afterbegin','<a href="/media.html">Media dashboard</a><button onclick="terms()">Terms</button>')
 document.querySelector('header .row').insertAdjacentHTML('afterbegin','<button aria-label="Switch theme" onclick="night()" class="theme"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path fill="currentColor" d="M12 3a9 9 0 0 0 0 18z"/></svg></button>');
 if(media&&auth.admin&&category==='All')category='Campaigns'
-if(!auth.admin)document.querySelector('footer a[href="/admin.html"]')?.remove()
-if(!page&&auth.signedIn)document.querySelector('footer .row').insertAdjacentHTML('beforeend','<button onclick="signOut()">Sign out</button>')
+
+if(home)session.then(user=>{Object.assign(auth,user);if(user.signedIn)document.querySelector('footer .row').insertAdjacentHTML('beforeend','<button onclick="signOut()">Sign out</button>')})
+if(!home&&!page&&auth.signedIn)document.querySelector('footer .row').insertAdjacentHTML('beforeend','<button onclick="signOut()">Sign out</button>')
 if(!page&&!B['Maintenance mode']){
  document.querySelector('header .row').insertAdjacentHTML('afterbegin','<button class="help" onclick="guide()" aria-label="Quick help">?</button>')
  if(C.WhatsApp)document.querySelector('footer .row').insertAdjacentHTML('beforeend',ext('https://wa.me/'+C.WhatsApp.replace(/\D/g,''),'WhatsApp'))
 }
 window.onhashchange=()=>{if(page==='admin')location.reload();else render()};render()
+if(home&&location.hash)document.getElementById(location.hash.slice(1))?.scrollIntoView()
 if(page&&auth.signedIn){await sync();
  const target=new URLSearchParams(location.search).get('request')
  if(target){

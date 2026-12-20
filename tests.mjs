@@ -76,7 +76,7 @@ test('HTTP session, portals, CMS and brief permissions with a simulated Supabase
  assert.equal((await request('/session','','POST',JSON.stringify({email:'pending@example.org',password:'fixture'}))).status,403)
  const a=await login('a'),b=await login('b'),boss=await login(admin)
  assert.equal((await request('/admin.html')).status,303)
- assert.equal((await request('/admin.html',a)).headers.get('location'),'/client.html')
+ assert.equal((await request('/admin.html',a)).headers.get('location'),'/login.html?next=admin.html&reason=staff')
  assert.equal((await request('/admin.html',boss)).status,200)
  assert.equal((await request('/api/dashboard',a)).status,403)
  assert.equal((await request('/api/dashboard')).status,401)

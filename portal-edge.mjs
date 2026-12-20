@@ -28,7 +28,7 @@ export default async function portal(req){
    if(!r.ok)return fail(502)
    const user=await r.json()
    if(!user.signedIn)return redirect(login)
-   if(page!=='client'&&!user.admin)return redirect('/client.html')
+   if(page!=='client'&&!user.admin)return redirect(login+'&reason=staff')
    out.set('Content-Type','text/html; charset=utf-8')
    return new Response(pages[page],{headers:out})
   }
