@@ -270,3 +270,36 @@ test('Admin history orders recorded events by Nepal calendar date',async()=>{
  const events=activity([{created:'2026-12-18T20:00:00Z',payments:[{date:'2026-12-20',amount:'100'}],invoiceHistory:[{kind:'return',date:'2026-12-21',amount:'50'}]}])
  assert.deepEqual(events.map(e=>e.date),['2026-12-21','2026-12-20','2026-12-19'])
 })
+
+import {notify,noticeFor} from './supabase/functions/sp-portal/notifications.js'
+test('Route studio emails by category and never include private fields',async()=>{
+ for(const [type,mailbox] of Object.entries({Support:'support',Careers:'careers',Advertising:'info',Academy:'info',Projects:'info'})){
+  let calls=0
+  const row={id:'request',revision:1,payload:{type,fields:{Email:'spoof@example.com',Details:'private-note'}}}
+  await notify({row,key:'fixture',send:async(url,opts)=>{
+   calls++
+   assert.deepEqual(JSON.parse(opts.body).to,[mailbox+'@solutionspathtechnology.com.np'])
+   assert.doesNotMatch(opts.body,/spoof|private-note/)
+   assert.equal(opts.headers['Idempotency-Key'],'sp-request-1-studio')
+   return Response.json({})
+  }})
+  assert.equal(calls,1)
+ }
+})
+test('Only the confirmed owner receives a studio update',async()=>{
+ const before={type:'Projects',status:'New'},row={id:'ref',owner_id:'a',revision:2,payload:{...before,status:'In progress',fields:{Email:'other@example.org'}}}
+ const out=[]
+ for(const user of [{id:'b',email_confirmed_at:true},{id:'a'},{id:'a',email_confirmed_at:true}]){
+  await notify({row,before,staff:true,key:'fixture',lookup:async()=>({...user,email:'owner@example.org'}),send:async(url,opts)=>{out.push(JSON.parse(opts.body));return Response.json({})}})
+ }
+ assert.equal(out.length,1)
+ assert.deepEqual(out[0].to,['owner@example.org'])
+ assert.match(out[0].text,/client.html\?request=ref/)
+})
+test('Billing events are summarized, with no mail for unchanged records',()=>{
+ assert.equal(noticeFor({},{}),'')
+ assert.equal(noticeFor({},{quote:{state:'Approved'}}),'Quotation approved')
+ assert.equal(noticeFor({},{payments:[{}]}),'Payment recorded')
+ assert.equal(noticeFor({},{invoiceHistory:[{}]}),'Invoice updated')
+ assert.equal(noticeFor({},{notes:[{}]}),'New message in your workspace')
+})
