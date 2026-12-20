@@ -268,7 +268,7 @@ function bills(d,i){
  <h3>Quotation · ${money(q.amount)}</h3><p>${docNo(d)} · ${safe(q.state)}</p><p>${safe(q.scope)}</p>
  <div class="billrows">${breakdown(q)}</div>
  <div class="actions">${btn('Quotation PDF ↓','getDoc('+i+',false)','btn alt')}${client&&!ok?btn('Approve estimate','approve('+i+')'):''}</div>`:'')+
- (ok?`<h3>Invoice · ${l.state}</h3><p>${docNo(d)} · Pro forma</p><p>${d.invoiced?"Approved on "+safe(d.invoiced)+" (NPT)":"Approval date unavailable for this earlier record."}</p>
+ (ok?`<h3>Invoice · ${l.state}</h3><p>${docNo(d,true)} · Pro forma</p><p>${d.invoiced?"Approved on "+safe(d.invoiced)+" (NPT)":"Approval date unavailable for this earlier record."}</p>
  ${adjustments(d,i,l)}
  ${btn('Invoice PDF ↓','getDoc('+i+',true)')}
  <h4>Payment history</h4><div class="billrows">${l.entries.map(p=>'<div><span>'+safe(p.date)+' · '+safe(p.method)+'</span><b>'+money(p.amount)+'</b></div>').join('')||'<p>No payments recorded.</p>'}</div>
