@@ -156,3 +156,13 @@ test('Invoice lookup by reference, client, and exact payment state',()=>{
  assert.ok(!matchInvoice(d,'','Paid'))
  assert.ok(!matchInvoice(sent,'',''))
 })
+
+test('Fiscal invoice number follows the persisted record, including after payment',()=>{
+ const d={...signed,id:item.id,invoiceNo:'SPT-INV-2083-84-0002',fields:{Name:'Sample'}}
+ assert.equal(docNo(d,true),d.invoiceNo)
+ assert.equal(docNo({...pay(d,'100.00'),id:d.id},true),d.invoiceNo)
+ assert.ok(matchInvoice(d,'INV-111122223333',''))
+ assert.ok(matchInvoice(d,'2083-84-0002',''))
+ assert.equal(docNo(d,false),'QT-111122223333-R1')
+ assert.equal(docNo({...d,invoiceNo:'SPT-INV-2084-85-10000'},true),'SPT-INV-2084-85-10000')
+})
