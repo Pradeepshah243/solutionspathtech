@@ -44,6 +44,8 @@ async function run(action){
   if(r.status===429){lock();return notice('Too many attempts. Check your inbox and spam folder. If you have no email, wait before retrying.')}
   if(data.code==='unconfirmed')return notice('Confirm your email before signing in. Use Resend confirmation email if the link expired.')
   if(data.code==='weak_password')return notice('Please choose a stronger password.')
+  if(data.code==='invalid_credentials')return notice('Email or password did not match. Use your Solutions Path account.')
+  if(r.status>=500)return notice('The sign-in service is temporarily unavailable. Please retry.')
   if(!r.ok)return notice(action==='session'?'Sign-in failed. Check your credentials and connection.':'Email request failed. Check your email address or contact the studio.')
   if(action!=='session'){
    f.elements.password.value=''
@@ -52,7 +54,7 @@ async function run(action){
    return notice('If confirmation is pending, check your inbox and spam folder. Open the latest link, then sign in here.',true)
   }
   location.replace(data.admin?(new URLSearchParams(location.search).get('next')==='inbox.html'?'/inbox.html':'/admin.html'):'/client.html')
- }catch{notice('Could not reach the portal. Keep Start.cmd running and check your connection.')}
+ }catch{notice('Could not reach the portal. Check your connection and try again.')}
  finally{submit.disabled=toggle.disabled=false;resend.disabled=waiting>0}
 }
 resend.onclick=()=>run('resend')
