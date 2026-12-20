@@ -1,0 +1,13 @@
+.env*
+private.json
+*.webp
+qa.mjs
+*.sql
+*.zip
+*.pdf
+*.log
+*.pem
+*.key
+node_modules/
+supabase/.temp/
+.DS_Store

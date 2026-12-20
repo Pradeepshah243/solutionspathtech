@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in | Solutions Path</title><link rel="stylesheet" href="/base.css">
+<style>body{margin:0;background:#f3f6fe;display:grid;place-items:center;min-height:100svh}main{background:white;padding:clamp(24px,5vw,50px);width:min(92%,460px);border:1px solid #dee4f0;border-radius:22px;box-shadow:0 20px 60px #142a620c}main img{width:60px}main h1{letter-spacing:-.05em;font-size:38px;margin:32px 0 12px}main p{font-size:15px}main label{display:block;margin-top:18px;font-weight:bold}main input{display:block;width:100%;padding:14px;margin-top:8px;border:1px solid #ccd4e1;border-radius:9px;font:inherit;font-weight:400}main .btn{width:100%;justify-content:center;margin:24px 0}main a{color:#193dc8}#error{color:#9c2727}</style>
+<main><a href="/"><img alt="Solutions Path" src="SP.svg"></a><h1>Welcome back</h1><p>Sign in with your Solutions Path account.</p><form><label>Email<input type="email" name="email" autocomplete="username" required></label><label>Password<input type="password" name="password" autocomplete="current-password" required></label><p id="error" role="alert"></p><button class="btn">Sign in →</button></form><button id="resend" type="button" style="display:block;margin:0 0 18px;color:#193dc8">Resend confirmation email</button><button id="switch" type="button" style="display:block;color:#193dc8;margin-bottom:20px">Create an account</button><a href="/">← Return to website</a></main>
+<script type="module">
+const result=new URLSearchParams(location.hash.slice(1))
+if(location.hash)history.replaceState(null,"",location.pathname)
+const f=document.querySelector('form'), msg=document.querySelector('#error')
+let register=false
+const toggle=document.getElementById('switch')
+toggle.onclick=()=>{
+ register=!register
+ document.querySelector('h1').textContent=register?'Create account':'Welcome back'
+ document.querySelector('main p').textContent=register?'Use your work email and a password of at least 12 characters.':'Sign in with your Solutions Path account.'
+ f.elements.password.autocomplete=register?'new-password':'current-password'
+ f.elements.password.minLength=register?12:1
+ f.querySelector('button').textContent=register?'Create account →':'Sign in →'
+ toggle.textContent=register?'Back to sign in':'Create an account'
+ msg.textContent=''
+}
+const resend=document.querySelector('#resend'),submit=f.querySelector('button')
+let waiting=0
+function notice(text,ok=false){msg.style.color=ok?'#136448':'#9c2727';msg.textContent=text}
+function lock(){
+ if(waiting)return
+ waiting=60
+ const timer=setInterval(()=>{
+  waiting--
+  resend.textContent=waiting?'Resend available in '+waiting+'s':'Resend confirmation email'
+  if(!waiting){clearInterval(timer);resend.disabled=false}
+ },1000)
+}
+if(result.has('error'))notice('Confirmation link invalid or expired. Enter your email and request a fresh link.')
+else if(result.has('access_token'))notice('Email confirmed. Sign in to continue.',true)
+async function run(action){
+ if(!f.elements.email.reportValidity())return
+ if(action!=='session'&&waiting)return notice('Please wait before requesting another email. Check your inbox and spam folder.')
+ submit.disabled=resend.disabled=toggle.disabled=true
+ notice('')
+ try{
+  const body={email:f.elements.email.value.trim()}
+  if(action!=='resend')body.password=f.elements.password.value
+  const r=await fetch('/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  const data=await r.json()
+  if(r.status===429){lock();return notice('Too many attempts. Check your inbox and spam folder. If you have no email, wait before retrying.')}
+  if(data.code==='unconfirmed')return notice('Confirm your email before signing in. Use Resend confirmation email if the link expired.')
+  if(data.code==='weak_password')return notice('Please choose a stronger password.')
+  if(!r.ok)return notice(action==='session'?'Sign-in failed. Check your credentials and connection.':'Email request failed. Check your email address or contact the studio.')
+  if(action!=='session'){
+   f.elements.password.value=''
+   if(register){toggle.disabled=false;toggle.click()}
+   lock()
+   return notice('If confirmation is pending, check your inbox and spam folder. Open the latest link, then sign in here.',true)
+  }
+  location.replace(data.admin?(new URLSearchParams(location.search).get('next')==='inbox.html'?'/inbox.html':'/admin.html'):'/client.html')
+ }catch{notice('Could not reach the portal. Keep Start.cmd running and check your connection.')}
+ finally{submit.disabled=toggle.disabled=false;resend.disabled=waiting>0}
+}
+resend.onclick=()=>run('resend')
+f.onsubmit=e=>{e.preventDefault();run(register?'register':'session')}
+</script></html>
