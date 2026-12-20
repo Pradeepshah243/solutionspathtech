@@ -1,4 +1,4 @@
-import {price,ledger,docNo,today,matchInvoice,invoiceSummary} from './billing.js'
+import {price,ledger,docNo,today,matchInvoice,invoiceSummary,cents,canTrash,fiscalYear} from './billing.js'
 if(/^#(access_token=|error=)/.test(location.hash))history.replaceState(null,"",location.pathname)
 const isEditor=document.body.dataset.page==='admin'&&location.hash==='#cms'
 const home=!document.body.dataset.page && location.search!=='?draft'
@@ -192,14 +192,84 @@ const topic=d=>d.fields.Publication||d.fields.Interest||d.fields.Subject||d.type
 function breakdown(q){
  return (q.items||[]).map(l=>'<div><span>'+safe(l.name)+' · '+l.qty+' × '+money(l.rate)+'</span><b>'+money(l.qty*l.rate)+'</b></div>').join('')+(q.items?'<div><span>Discount</span><b>− '+money(q.discount)+'</b></div><div><span>VAT ('+safe(q.vat)+'%)</span><b>'+money(q.tax/100)+'</b></div>':'')
 }
+const actionNames={cancel:'Cancel invoice',trash:'Move to Trash',restore:'Restore invoice',return:'Record return',refund:'Record refund'}
+function adjustments(d,i,l){
+ const options=d.trashed?['restore']:[
+  ...(!l.received&&!l.returned&&!d.cancelled?['cancel']:[]),
+  ...(l.net?['return']:[]),...(l.refundDue?['refund']:[]),...(canTrash(d)?['trash']:[])]
+ const line=(title,n)=>'<div><span>'+title+'</span><b>'+money(n/100)+'</b></div>'
+ const history=(d.invoiceHistory||[]).map(e=>`<div><b>${actionNames[e.kind]} · ${safe(e.date)}</b>
+  <span>${e.amount?money(e.amount):''} ${safe(e.method||'')}</span>${admin?'<small>'+safe(e.reason)+'</small>':''}</div>`).join('')
+ return `<div class="billrows">${l.returned?line('Returned',l.returned):''}${line('Net invoice',l.net)}${line('Received',l.received)}${l.refunded?line('Refunded',l.refunded):''}${l.refundDue?line('Refund due',l.refundDue):line('Balance due',l.due)}</div>
+ ${history?'<details><summary>Invoice history</summary><div class="billrows">'+history+'</div></details>':''}
+ ${admin&&options.length?`<details id="manageBill"><summary>Manage invoice</summary>
+ <label>Action<select id="billAction" onchange="billInputs(${i})"><option value="">Choose an action</option>${options.map(k=>'<option value="'+k+'">'+actionNames[k]+'</option>').join('')}</select></label>
+ <div id="billInputs"></div></details>`:''}`
+}
+window.billInputs=i=>{
+ const k=$('billAction').value,l=ledger(data[i]),max=(k==='refund'?l.refundDue:l.net)/100
+ const hints={cancel:'Void this unpaid invoice permanently. The project stays in place.',trash:'Hide this bill from current invoices. Restore it later from Trash.',restore:'Return this bill to its previous status.',return:'Reduce the bill by the returned amount, including any tax. A credit first reduces the outstanding balance.',refund:'Only record money already sent back. This does not transfer funds.'}
+ $('billInputs').innerHTML=k?`<p>${hints[k]}</p>
+ ${['return','refund'].includes(k)?`<label>Amount in NPR (up to ${max})<input id="adjustValue" required type="number" min="0.01" step="0.01" max="${max}" inputmode="decimal"></label>`:''}
+ ${k==='refund'?'<label>Refund method<select id="refundMethod"><option>Bank</option><option>Cash</option><option>Wallet</option><option>Other</option></select></label>':''}
+ <label>Reason<input required maxlength="180" id="adjustReason"></label>
+ ${btn(actionNames[k],'adjustBill('+i+')')}`:''
+}
+window.adjustBill=async i=>{
+ if(!admin||writing)return
+ const d=data[i],kind=$('billAction').value,reason=$('adjustReason'),input=$('adjustValue')
+ if(!reason.value.trim())reason.value=''
+ if(!reason.reportValidity()||(input&&!input.reportValidity()))return
+ const action={kind,reason:reason.value.trim()}
+ if(input){
+  if(!/^\d{1,10}(\.\d{1,2})?$/.test(input.value))return alert('Enter a valid amount with up to two decimal places.')
+  action.amount=input.value
+ }
+ if(kind==='refund')action.method=$('refundMethod').value
+ const preview=kind==='return'?' Remaining due '+money(Math.max(0,ledger(d).due-cents(action.amount))/100)+'. Refund due '+money((ledger(d).refundDue+Math.max(0,cents(action.amount)-ledger(d).due))/100)+'.':''
+ if(!confirm(actionNames[kind]+' · '+docNo(d,true)+(input?' · '+money(action.amount):'')+'?'+preview+' Only this invoice action will be saved.'))return
+ const res=await write(api+'/'+d.id,{method:'PUT',headers:{'x-revision':String(d.revision),'Content-Type':'application/json'},body:JSON.stringify({invoiceAction:action})})
+ if(!res)return
+ data[i]=res;modal.close();syncState='Invoice updated';render();ticket(i)
+}
+let bookYear='',bookTrash=false
+function book(items){
+ const years=[...new Set(items.map(fiscalYear))].sort().reverse()
+ const folders=[['','All years'],...years.map(y=>[y,'FY '+y]),['trash','Trash']]
+ const count=y=>items.filter(d=>y==='trash'?d.trashed:!d.trashed&&(!y||fiscalYear(d)===y)).length
+ const selected=bookTrash?'trash':bookYear
+ desk.innerHTML=`<div class="wrap books">
+ <div class="bar"><a class="link" href="/admin.html">← Dashboard</a><button class="link" onclick="sync()">Refresh ↻</button></div>
+ <h2>Invoices</h2><p id="syncState" role="status">${safe(syncState)}</p>
+ <div class="folders">${folders.map(([y,title],i)=>`<button data-index="${i}" aria-pressed="${selected===y}"><svg viewBox="0 0 36 28" aria-hidden="true"><path d="M1 5Q1 2 4 2H14L18 6H32Q35 6 35 9V23Q35 26 32 26H4Q1 26 1 23Z" fill="currentColor"/><path d="M1 11H35V23Q35 26 32 26H4Q1 26 1 23Z" fill="white" opacity=".35"/></svg>
+ <strong>${title}</strong><small>${count(y)} bills</small></button>`).join('')}</div>
+ <div class="board"><div class="bar"><input id="find" type="search" aria-label="Search invoices" placeholder="Invoice number, client or service">
+ <select id="bookYear" aria-label="Fiscal year"><option value="">All years</option>${years.map(y=>'<option value="'+y+'">FY '+y+'</option>').join('')}</select>
+ <select id="invoiceFilter" aria-label="Invoice status" ${bookTrash?'hidden':''}><option value="">All statuses</option><option>Unpaid</option><option>Partially paid</option><option>Paid</option><option>Cancelled</option><option>Returns</option><option>Refund due</option><option>Returned</option></select></div>
+ <div id="results"></div></div></div>`
+ const search=$('find'),filter=$('invoiceFilter'),year=$('bookYear')
+ search.value=invoiceQuery;filter.value=invoiceState;year.value=bookYear
+ const refresh=()=>{
+  invoiceQuery=search.value;invoiceState=filter.value
+  $('results').innerHTML=invoiceResults(items.filter(d=>!!d.trashed===bookTrash&&(!bookYear||fiscalYear(d)===bookYear)).sort((a,b)=>docNo(b,true).localeCompare(docNo(a,true),'en',{numeric:true})))
+ }
+ desk.querySelectorAll('[data-index]').forEach(el=>el.onclick=()=>{
+  const y=folders[+el.dataset.index][0]
+  bookTrash=y==='trash';bookYear=bookTrash?'':y;invoiceState=invoiceQuery='';book(items)
+ })
+ year.onchange=()=>{bookYear=year.value;book(items)}
+ search.oninput=filter.onchange=refresh;refresh()
+}
+
 function bills(d,i){
+ if(!admin&&d.trashed)return '<p>This invoice has been withdrawn.</p>'
  const q=d.quote,ok=q?.state==='Approved',l=ok?ledger(d):null
  return '<section class="billing">'+(q?`
  <h3>Quotation · ${money(q.amount)}</h3><p>${docNo(d)} · ${safe(q.state)}</p><p>${safe(q.scope)}</p>
  <div class="billrows">${breakdown(q)}</div>
  <div class="actions">${btn('Quotation PDF ↓','getDoc('+i+',false)','btn alt')}${client&&!ok?btn('Approve estimate','approve('+i+')'):''}</div>`:'')+
  (ok?`<h3>Invoice · ${l.state}</h3><p>${docNo(d)} · Pro forma</p><p>${d.invoiced?"Approved on "+safe(d.invoiced)+" (NPT)":"Approval date unavailable for this earlier record."}</p>
- <div class="billrows"><div><span>Received</span><b>${money(l.paid/100)}</b></div><div><strong>Balance due</strong><strong>${money(l.due/100)}</strong></div></div>
+ ${adjustments(d,i,l)}
  ${btn('Invoice PDF ↓','getDoc('+i+',true)')}
  <h4>Payment history</h4><div class="billrows">${l.entries.map(p=>'<div><span>'+safe(p.date)+' · '+safe(p.method)+'</span><b>'+money(p.amount)+'</b></div>').join('')||'<p>No payments recorded.</p>'}</div>
  ${admin&&l.due>0?`<details><summary>Record a payment</summary><p>Only enter funds already received. Entries are permanent. This does not transfer money.</p>
@@ -249,10 +319,10 @@ function ticket(i){
  ${admin?`<label>Request status<select id="status">${states.map(n=>`<option ${n===d.status?'selected':''}>${n}</option>`).join('')}</select></label>`:''}
  ${bills(d,i)}
  ${d.fields.Attachment?btn('Download attachment','download('+i+')','link'):''}${campaignReport(d)}<h3>Messages</h3>${(d.notes||[]).map(n=>`<p><b>${safe(n.who)}</b> · ${safe(n.text)}</p>`).join('')}
- <label>New message<textarea id="reply" maxlength="500" placeholder="Saved to your private workspace"></textarea></label><div class="actions">${btn(admin?'Save update':'Add message','update('+i+')')}${admin&&!d.paidOn&&!d.payments?.length?btn('Remove','removeEntry('+i+')','alt btn'):''}</div>`)
+ <label>New message<textarea id="reply" maxlength="500" placeholder="Saved to your private workspace"></textarea></label><div class="actions">${btn(admin?'Save update':'Add message','update('+i+')')}${admin&&q?.state!=='Approved'&&!d.paidOn&&!d.payments?.length?btn('Remove','removeEntry('+i+')','alt btn'):''}</div>`)
  wireBill(q)
 }
-async function update(i){let d=structuredClone(data[i]),msg=$('reply').value.trim()
+async function update(i){if($('billAction')?.value)return alert('Finish the invoice action first or clear the action selection.');let d=structuredClone(data[i]),msg=$('reply').value.trim()
 
  if(!admin&&!msg)return $('reply').focus()
  if(admin&&d.type==='Advertising'){
@@ -282,12 +352,13 @@ let invoiceState='',invoiceQuery=''
 function invoiceResults(items){
  const filtered=items.filter(d=>matchInvoice(d,invoiceQuery,invoiceState))
  const sums=invoiceSummary(filtered)
- const totals=stats([['Invoiced',money(sums.total/100)],['Received',money(sums.paid/100)],['Balance due',money(sums.due/100)]])
+ const refunds=filtered.reduce((n,d)=>n+ledger(d).refundDue,0)
+ const totals=stats([['Net invoiced',money(sums.total/100)],['Net received',money(sums.paid/100)],['Balance due',money(sums.due/100)],['Refund due',money(refunds/100)]])
  return '<div class="invoiceTotals">'+totals+'</div>'+ (filtered.map(d=>{
   const l=ledger(d)
   return `<button class="request invoiceRow" onclick="ticket(${data.indexOf(d)})">
    <span><strong>${safe(topic(d))}</strong><small>${docNo(d,true)} · ${safe(d.fields.Name||'')}</small></span>
-   <span class="invoiceMoney"><b>${money(d.quote.amount)}</b><small>Due ${money(l.due/100)}</small></span>
+   <span class="invoiceMoney"><b>${money(d.quote.amount)}</b><small>${l.refundDue?'Refund '+money(l.refundDue/100):'Due '+money(l.due/100)}</small></span>
    <span class="badge" data-payment="${l.state}">${l.state}</span></button>`
  }).join('')||'<p role="status">No matching invoices.</p>')
 }
@@ -320,6 +391,8 @@ function render(){
  const tabs=media?['Media kit','Rate card','Calendar','Campaigns']:admin?['All','Projects','Advertising','Academy','Support','Careers','Quotes','Invoices']:['All','Projects','Advertising','Quotes','Invoices','Support','Academy','Careers']
  if(!tabs.includes(category))category=tabs[0]
  let subset=category==='All'?data:category==='Quotes'?quotes:category==='Invoices'?quotes.filter(d=>d.quote.state==='Approved'):category==='Campaigns'?adList:data.filter(d=>d.type===category)
+ if(category==='Invoices'&&admin){document.title='Invoices | Solutions Path';return book(subset)}
+ if(category==='Invoices')subset=subset.filter(d=>!d.trashed)
  let content=category==='Media kit'?kit():category==='Rate card'?'<div class="board">'+visible(M.Packages).map((v,i)=>`<button class="request" onclick="ads(0);if(document.querySelector('select[name=Package]'))document.querySelector('select[name=Package]').selectedIndex=${i}"><strong>${safe(v.Name)}</strong><span>${safe(v['Rate (optional)']||'Request a quote')}</span>↗</button>`).join('')+'</div>':category==='Calendar'?calendar():`<div class="board"><div class="bar"><h3>${category==='All'?'Recent requests':category}</h3><input id="find" type="search" placeholder="Search requests" aria-label="Search requests"></div><div id="results">${rows(subset)}</div></div>`
  if(media&&!M.Visible)content='<div class="board">Media is currently hidden in the CMS.</div>'
  desk.innerHTML=`<div class="wrap"><div class="porthead"><div class="row"><a href="/client.html">Client portal</a><a href="/media.html">Media</a>${auth.admin?'<a href="/inbox.html">Enquiries</a><a href="/admin.html">Dashboard</a><a href="/admin.html#cms">CMS ↗</a>':''}${auth.signedIn?'<button onclick="signOut()">Sign out</button>':'<a href="/login.html">Sign in</a>'}</div><h2>${heading}</h2><p>${media?'Compare placements or open Campaigns to review bookings.':admin?'Review requests, prepare quotes and update project status.':'Track projects, review estimates and follow up with the studio.'}</p><div class="actions">${media?btn('Print media kit','printKit()','btn alt'):btn('New project +','ask()')}${M.Visible?btn('Book an ad ↗','ads()','btn alt'):''}${client?btn('Get support','support()','btn alt'):''}</div></div><p class="caption">${auth.signedIn?(auth.admin?'Studio administrator':'Your client workspace'):'Sign in to manage requests.'}</p><p class="caption"><span id="syncState" role="status">${safe(syncState)}</span> &nbsp; <button style="color:var(--b);font-weight:bold" onclick="sync()">Refresh ↻</button></p>
@@ -330,7 +403,7 @@ function render(){
   search.placeholder='Invoice number, client or service'
   search.setAttribute('aria-label','Search invoices')
   search.value=invoiceQuery
-  search.insertAdjacentHTML('afterend','<select aria-label="Payment status" id="invoiceFilter"><option value="">All payments</option><option>Unpaid</option><option>Partially paid</option><option>Paid</option></select>')
+  search.insertAdjacentHTML('afterend','<select aria-label="Payment status" id="invoiceFilter"><option value="">All payments</option><option>Unpaid</option><option>Partially paid</option><option>Paid</option><option>Cancelled</option><option>Returns</option><option>Refund due</option><option>Returned</option></select>')
   const filter=$('invoiceFilter')
   filter.value=invoiceState
   search.oninput=filter.onchange=()=>{
