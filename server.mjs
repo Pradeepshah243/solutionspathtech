@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto'
 import http from 'node:http'
 import fs from 'node:fs'
 import {check,published,amend} from './policy.mjs'
@@ -9,6 +10,7 @@ if(hosted&&!origin.startsWith('https://'))throw Error('HTTPS origin required')
 if(!origin.match(/^https:\/\/[^/]+$|^http:\/\/localhost:\d+$/))throw Error('Check APP_ORIGIN')
 const defaults=JSON.parse(fs.readFileSync('defaults.json'))
 const assets=new Set(fs.readdirSync('web')), mime={js:'text/javascript',css:'text/css',svg:'image/svg+xml',html:'text/html',png:'image/png',ttf:'font/ttf'}
+const tags=new Map([...assets].filter(k=>/\.(js|css|png|svg|ttf)$/.test(k)).map(k=>[k,'"'+createHash('sha256').update(fs.readFileSync('web/'+k)).digest('hex')+'"']))
 const cookie=origin.startsWith('https:')?'__Host-sp':'sp'
 async function backend(path,token,method='GET',body,extra={}){
  const headers={apikey:pub,...extra}
@@ -34,6 +36,12 @@ export const server=http.createServer(async(req,res)=>{
   if(!get)check(req.headers.origin===origin,403)
   const file=path==='/'?'index.html':path.slice(1)
   const portal=['client.html','admin.html','inbox.html'].includes(file)
+  if(get&&tags.has(file)){
+   const etag=tags.get(file)
+   res.setHeader('ETag',etag)
+   res.setHeader('Cache-Control',/\.(ttf|png|svg)$/.test(file)?'public, max-age=86400':'public, no-cache')
+   if(req.headers['if-none-match']===etag){res.writeHead(304);res.end();return}
+  }
   if(get&&assets.has(file)&&!portal)return send(fs.readFileSync('web/'+file),200,mime[file.split('.').pop()]||'text/plain')
   const token=req.headers.cookie?.split('; ').find(s=>s.startsWith(cookie+'='))?.slice(cookie.length+1)
   const set=(t,seconds)=>res.setHeader('Set-Cookie',cookie+'='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age='+seconds+(cookie==='sp'?'':'; Secure'))

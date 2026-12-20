@@ -1,6 +1,11 @@
 import {price,ledger,docNo,today} from './billing.js'
 if(/^#(access_token=|error=)/.test(location.hash))history.replaceState(null,"",location.pathname)
-const auth=await fetch('/session').then(r=>r.json())
+const isEditor=document.body.dataset.page==='admin'&&location.hash==='#cms'
+const [auth,defaults,content]=await Promise.all([
+ isEditor?{signedIn:true,admin:true}:fetch('/session').then(r=>r.json()),
+ fetch('/defaults.json').then(r=>r.json()),
+ fetch('/content.json').catch(()=>null)
+])
 window.signOut=async()=>{
  if(!confirm('Sign out and discard any unsaved changes?'))return
  await fetch('/session',{method:'DELETE'})
@@ -11,19 +16,19 @@ window.signOut=async()=>{
 }
 addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 const $=s=>document.getElementById(s),nav=$('nav'),modal=$('modal'),panel=$('body'),desk=$('desk')
-document.addEventListener('click',e=>{if(!e.target.closest('#menu'))nav.classList.remove('show')})
+document.addEventListener('click',e=>{if(!e.target.closest('#menu'))nav?.classList.remove('show')})
 const paths=['M8 7L2 12L8 17M16 7L22 12L16 17M14 3L10 21','M12 2Q13 11 22 12Q13 13 12 22Q11 13 2 12Q11 11 12 2ZM20 2V6M18 4H22','M3 10H7L20 4V19L7 14H3ZM7 14L9 21H6L4 14M7 10V14','M1 9L12 4L23 9L12 14ZM5 11V17Q12 22 19 17V11M23 9V16']
 function icon(i){return '<svg class="icon" viewBox="0 0 24 24"><path d="'+paths[i]+'"/></svg>'}
 const safe=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 let site,rev,preview=auth.admin&&location.search==='?draft'
-const defaults=await fetch('/defaults.json').then(r=>r.json())
+
 try{
- const resp=await fetch('/content.json')
+ const resp=content
  if(!resp.ok)throw Error('Cannot load saved content')
  rev=resp.headers.get('x-revision')
  site=await resp.json()||structuredClone(defaults)
  if(preview)site=JSON.parse(sessionStorage.getItem('spPreview'))||site
-}catch(e){site=structuredClone(defaults);rev=null}
+}catch(e){if(isEditor)throw e;site=structuredClone(defaults);rev=null}
 const company=site.Company
 if(company['Team heading']==='Meet the team' && company.People.every(p=>!('Introduction' in p)))company['Team heading']='Our Leadership'
 for(const p of company.People){
@@ -35,9 +40,7 @@ for(const p of company.People){
  p.LinkedIn??=''
 }
 site.Studio??=structuredClone(defaults.Studio);site.Contact.WhatsApp??='';for(let item of site.Media.Items)for(let k of ['Followers','Reach','Views','Period','Audience'])item[k]??='';for(let v of site.Services.Items)v.Deliverables??=defaults.Services.Items.find(s=>s.Name===v.Name)?.Deliverables||'';
-if(document.body.dataset.page==='admin'&&!['#cms','#inbox'].includes(location.hash)){
- await import('/overview.js').then(m=>m.mount(safe))
-}else if(document.body.dataset.page==='admin'&&location.hash==='#cms'){
+if(isEditor){
  await import('/editor.js').then(m=>m.editor(site,defaults,rev,safe))
 }else{
 const {Home:H,Brand:B,Contact:C,Services:S,Products:P,Company:Co,Media:M,Academy:A,Layout:L}=site

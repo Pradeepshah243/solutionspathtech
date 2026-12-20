@@ -22,14 +22,12 @@ export function report(rows,now=Date.now()){
 const paths={Invoices:'M4 3h16v18l-4-2-4 2-4-2-4 2z M8 9h8 M8 13h6',Overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',Enquiries:'M3 5h18v14H3z M3 6l9 7 9-7',Projects:'M3 6h7l2 2h9v12H3z',Campaigns:'M3 10h4l13-6v15L7 14H3z M7 14l2 6h4l-2-4',Quotes:'M5 3h10l4 4v14H5z M9 11h6 M9 15h4',Website:'M3 4h18v16H3z M3 9h18 M9 9v11',Bell:'M4 17h16l-2-3V9a6 6 0 0 0-12 0v5z M10 20q2 2 4 0',Refresh:'M20 4v6h-6 M20 10a8 8 0 1 0 0 5'}
 const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'
 export async function mount(esc){
- document.querySelectorAll('link[rel=stylesheet]').forEach(l=>l.remove())
- const sheet=document.createElement('link');sheet.rel='stylesheet';sheet.href='/overview.css';document.head.append(sheet)
  document.title='Business overview · Solutions Path'
  const $=id=>document.getElementById(id)
  const nav=[['Overview','/admin.html'],['Enquiries','/inbox.html'],['Projects','/inbox.html?tab=Projects'],['Campaigns','/media.html?tab=Campaigns'],['Quotes','/inbox.html?tab=Quotes'],['Invoices','/inbox.html?tab=Invoices'],['Website','/admin.html#cms']]
  document.body.innerHTML=`<aside><a class="logo" href="/"><img src="/SP.svg" alt="">Solutions Path</a><small>Workspace</small><nav>${nav.map(([k,url])=>`<a href="${url}">${icon(k)}${k==='Website'?'Website CMS':k}</a>`).join('')}</nav><div class="foot"><a href="/" target="_blank">View website ↗</a><button onclick="signOut()">Sign out</button></div></aside>
  <main><div class="head"><div><small>Studio administrator</small><h1>Business overview</h1></div><div class="tools"><button id="refresh">${icon('Refresh')}Refresh</button><button id="bell" disabled aria-label="Notifications">${icon('Bell')}<b id="count">0</b></button><a href="/admin.html#cms">Edit website ↗</a></div></div>
- <p id="sync" role="status">Loading dashboard…</p><section id="board"></section></main>
+ <p id="sync" role="status">Loading dashboard…</p><section id="board"><div aria-hidden="true" class="cards placeholders"><article class="card"></article><article class="card"></article><article class="card"></article><article class="card"></article><article class="card"></article><article class="card"></article></div></section></main>
  <dialog id="panel"><div class="head"><h2 id="heading"></h2><button aria-label="Close" id="close">×</button></div><div id="details"></div></dialog>`
  window.onhashchange=()=>location.reload()
  let rows=[],clients=0,mode='requests',seen=new Set(),working=false
@@ -83,13 +81,13 @@ export async function mount(esc){
   if(working)return
   working=true;$('refresh').disabled=true
   try{
-   const [a,b]=await Promise.all(['/api/dashboard','/api/requests'].map(p=>fetch(p,{cache:'no-store'})))
+   const [a,b]=await Promise.all(['/api/dashboard','/api/requests'].map(p=>fetch(p,{cache:'no-store',signal:AbortSignal.timeout(25000)})))
    if([401,403].includes(a.status)||[401,403].includes(b.status)){location.replace('/login.html');return}
    if(!a.ok||!b.ok)throw Error()
    clients=(await a.json()).clients;rows=await b.json()
    draw()
    $('sync').textContent='Updated '+new Date().toLocaleString('en-GB',{timeZone:'Asia/Kathmandu',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})+' NPT'
-  }catch{$('sync').innerHTML='Could not refresh. Check the connection and retry. <a href="/admin.html#cms">Open CMS ↗</a>'}
+  }catch{if($('board').querySelector('.placeholders'))$('board').replaceChildren();$('sync').innerHTML='Could not refresh. Check the connection and retry. <a href="/admin.html#cms">Open CMS ↗</a>'}
   finally{working=false;$('refresh').disabled=false}
  }
  $('refresh').onclick=reload

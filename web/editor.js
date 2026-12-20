@@ -1,6 +1,6 @@
 export function editor(site,defaults,rev,esc){
 const $=id=>document.getElementById(id)
-const style=document.createElement('link');style.rel='stylesheet';style.href='/cms.css';document.head.append(style)
+
 document.title='Website CMS • Solutions Path'
 let saved=JSON.stringify(site),tab='Home',map=[],dirty=false,busy=false
 const tabs={Home:'Homepage',Brand:'Brand & SEO',Layout:'Navigation & order',Services:'Services',Products:'Products & work',Media:'Media & ads',Academy:'Academy',Company:'Company & team',Contact:'Contact & footer',Studio:'Insights & careers'}
