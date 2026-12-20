@@ -39,6 +39,11 @@ export async function handle(req){
    const [cfg]=await db('/rest/v1/sp_admin_access?id=eq.1&select=user_id,email')
    staff=cfg?.user_id===uid&&cfg.email===user.email?.toLowerCase()
   }
+  const view=row=>{
+   const data=unpack(row)
+   if(!staff&&data.invoiceHistory)data.invoiceHistory=data.invoiceHistory.map(({reason,...rest})=>rest)
+   return data
+  }
   if(path==='/session'&&get)return send({signedIn:!!uid,admin:staff})
   if(path==='/content.json'){
    if(get){
@@ -80,7 +85,7 @@ export async function handle(req){
    const items=[]
    for(;;){
     const part=await db(requests+'?order=created.desc,id.desc'+scope+'&limit=500&offset='+items.length)
-    items.push(...part.map(unpack))
+    items.push(...part.map(view))
     if(part.length<500)break
    }
    return send(items)
@@ -109,14 +114,14 @@ export async function handle(req){
   check(+req.headers.get('x-revision')===row.revision,409)
   const lock=endpoint+'&revision=eq.'+row.revision
   if(method==='DELETE'){
-   check(staff,403);check(!row.payload.paidOn&&!row.payload.payments?.length,409);check((await db(lock,'DELETE')).length,409)
+   check(staff,403);check(row.payload.quote?.state!=='Approved'&&!row.payload.invoiceNo,409);check(!row.payload.paidOn&&!row.payload.payments?.length,409);check((await db(lock,'DELETE')).length,409)
    if(row.file_key)await remote(storage+row.file_key,'DELETE')
    return send({removed:true})
   }
   check(method==='PUT',405)
   const payload=amend(row,JSON.parse(await limited(req)),uid,staff)
   const [saved]=await db(lock,'PATCH',{payload,revision:row.revision+1})
-  check(saved,409);return send(unpack(saved))
+  check(saved,409);return send(view(saved))
  }catch(e){return send({error:'Request failed'},e.status|| (e instanceof SyntaxError?400:500))}
 }
 

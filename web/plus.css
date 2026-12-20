@@ -75,3 +75,25 @@ dialog .lines > div > b + span {min-width:0;overflow-wrap:anywhere;word-break:no
  .dashboard .tabs{flex-wrap:wrap;gap:6px}
  .dashboard .tabs button{flex:none;min-height:44px}
 }
+.books{max-width:1160px}
+.books .link{font-weight:700;color:var(--b)}
+.books h2{margin:24px 0 0}
+.books #syncState{font-size:14px;margin:6px 0 24px}
+.folders{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:14px;margin:0 0 26px}
+.folders button{display:grid;grid-template-columns:40px 1fr;align-items:center;gap:3px 16px;text-align:left;border:1px solid var(--line);background:white;padding:18px;border-radius:16px;color:#14254c}
+.folders svg{width:40px;grid-row:span 2;color:#4b79fa}
+.folders button:last-child svg{color:#8391aa}
+.folders button[aria-pressed=true]{background:#102e91;color:white;border-color:#102e91}
+.folders button[aria-pressed=true] svg{color:#91bbff}
+.folders button:hover{border-color:#5187ff}
+.books .board .bar{flex-wrap:wrap}
+.books #find{flex:1;min-width:180px;max-width:none}
+.books #bookYear{width:auto;margin:0;font:inherit;border:1px solid var(--line);border-radius:10px;padding:12px}
+.books .invoiceTotals .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+#manageBill{padding:14px 0;border-block:1px solid #ccd6eb}
+#manageBill .btn{margin-top:14px}
+#manageBill summary{min-height:28px}
+.invoiceRow .badge:is([data-payment="Cancelled"],[data-payment="Refund due"],[data-payment="Trash"]){background:#ffebe6;color:#9a2c18}
+.night .books .link{color:#a5c7ff}
+@media(max-width:850px){.books .invoiceTotals .metrics,.folders{grid-template-columns:repeat(2,minmax(0,1fr))}.folders button{padding:14px;grid-template-columns:1fr;gap:6px}.folders svg{width:30px}}
+@media(max-width:700px){.books #bookYear,.books #find{width:100%;min-width:0}.books .invoiceTotals .metrics{grid-template-columns:minmax(0,1fr)}.books .invoiceTotals .metrics article{min-width:0}}

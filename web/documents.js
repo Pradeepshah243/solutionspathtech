@@ -37,7 +37,7 @@ export async function downloadPDF(d,invoice,C){
   rect(0,0,595,6,blue)
   for(const path of svg.querySelectorAll('path'))page.drawSvgPath(path.getAttribute('d'),{x:40,y:802,scale:.068,color:blue})
   text('Solutions Path',94,55,16,navy,true);text('TECHNOLOGY PVT. LTD.',94,69,7,gray,true)
-  text(invoice?'PRO FORMA INVOICE':'QUOTATION',555,54,19,blue,true,true);text(no,555,71,10,gray,true,true)
+  text(invoice?(d.trashed?'REMOVED':d.cancelled?'CANCELLED':!l.net?'RETURNED':'PRO FORMA INVOICE'):'QUOTATION',555,54,19,blue,true,true);text(no,555,71,10,gray,true,true)
   rect(40,94,515,1,pale);y=119
  }
  const room=h=>{if(y+h>755)start()}
@@ -85,11 +85,23 @@ export async function downloadPDF(d,invoice,C){
  pair('Subtotal',q.sub??cents(q.amount));pair('Discount',-cents(q.discount||'0')||0);pair('VAT ('+(q.vat||0)+'%)',q.tax||0)
  pair('Total (NPR)',cents(q.amount),true)
  if(invoice){
-  pair('Received',l.paid);pair('Balance due (NPR)',l.due,true)
+  room(180)
+  if(d.cancelled||d.trashed)pair('Voided',-cents(q.amount))
+  else if(l.returned)pair('Returns',-l.returned)
+  if(l.returned||d.cancelled||d.trashed)pair('Net total',l.net)
+  pair('Received',l.received)
+  if(l.refunded)pair('Refunded',l.refunded)
+  if(l.refundDue)pair('Refund due',l.refundDue,true)
+  pair('Balance due (NPR)',l.due,true)
   room(45);text('PAYMENT HISTORY   /   '+l.state.toUpperCase(),40,y,10,blue,true);y+=21
   if(!l.entries.length)para('No payments recorded.')
   for(const p of l.entries){
    room(22);text(p.date,40,y);text(p.method,180,y);text('NPR '+fmt(cents(p.amount)),555,y,10,navy,true,true);y+=22
+  }
+  for(const e of d.invoiceHistory||[]){
+   room(24);text(e.date,40,y);text(e.kind.toUpperCase()+(e.method?' / '+e.method:''),180,y)
+   if(e.amount)text('NPR '+fmt(cents(e.amount)),555,y,10,navy,true,true)
+   y+=22
   }
  }else{room(38);para('Status · '+q.state,500,11,true,blue);para('Review the scope and confirm your decision in the client portal.',500,10,false,gray)}
  for(const [i,p] of doc.getPages().entries()){

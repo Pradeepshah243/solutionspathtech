@@ -1,4 +1,4 @@
-import {price,ledger,today,cents} from './billing.js'
+import {price,ledger,today,cents,canTrash} from './billing.js'
 import {isDeepStrictEqual as same} from 'node:util'
 export function check(ok,status=400){if(!ok)throw Object.assign(Error('Invalid operation'),{status})}
 export function published(site){
@@ -9,6 +9,36 @@ export function published(site){
 export function amend(row,input,uid,isAdmin){
  const old=row.payload, next=structuredClone(old)
  check(isAdmin||row.owner_id===uid,403)
+ if(input.invoiceAction!==undefined){
+  check(isAdmin&&old.quote?.state==='Approved'&&input.payment===undefined,403)
+  const {kind,amount,reason,method}=input.invoiceAction||{}
+  check(typeof reason==='string'&&reason.trim()&&reason.length<=180)
+  const log=old.invoiceHistory||[],l=ledger(old)
+  const event={kind,reason:reason.trim(),date:today(),at:new Date().toISOString()}
+  if(kind==='restore'){
+   check(old.trashed)
+   delete next.trashed
+  }else{
+   check(!old.trashed)
+   if(kind==='trash'){
+    check(canTrash(old))
+    next.trashed=true
+   }else if(kind==='cancel'){
+    check(!old.cancelled&&!l.received&&!l.returned)
+    next.cancelled=true
+   }else if(kind==='return'){
+    check(cents(amount)>0&&cents(amount)<=l.net)
+    event.amount=amount
+   }else if(kind==='refund'){
+    check(cents(amount)>0&&cents(amount)<=l.refundDue)
+    check(['Bank','Cash','Wallet','Other'].includes(method))
+    event.amount=amount
+    event.method=method
+   }else check(false)
+  }
+  next.invoiceHistory=[...log,event]
+  return next
+ }
  const history=old.notes??[], notes=input.notes??[]
  check(Array.isArray(notes)&&notes.length>=history.length&&notes.length<=history.length+1&&same(history,notes.slice(0,history.length)),403)
  if(notes.length>history.length){
@@ -27,7 +57,7 @@ export function amend(row,input,uid,isAdmin){
   next.payments=[...entries,{amount,date,method,at:new Date().toISOString()}]
   if(cents(amount)===due)next.paidOn=next.payments.map(p=>p.date).sort().at(-1)
  }else if(input.paidOn!==old.paidOn){
-  check(!old.payments?.length,403)
+  check(!old.payments?.length&&!old.invoiceHistory?.length,403)
   check(isAdmin&&old.quote?.state==='Approved',403)
   const date=input.paidOn
   if(date===null)delete next.paidOn
