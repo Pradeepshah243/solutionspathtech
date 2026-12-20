@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admin dashboard | Solutions Path</title><link rel="icon" href="/SP.svg">
+<style>
+#boot{display:grid;justify-items:center;place-content:center;min-height:85vh;gap:16px;color:#152346;font:16px system-ui}
+#boot img{width:62px}#boot a{color:#1747df}
+</style>
+<script>
+const cms=location.hash==='#cms'
+if(location.hash==='#inbox')location.replace('/inbox.html'+location.search)
+for(const href of cms?['/base.css','/plus.css','/cms.css']:['/overview.css']){
+ const l=document.createElement('link');l.rel='stylesheet';l.href=href;document.head.append(l)
+}
+</script></head>
+<body data-page="admin"><div id="boot" role="status">
+<img src="/SP.svg" alt="Solutions Path"><strong>Opening your workspace…</strong>
+<a href="" hidden>Retry</a></div>
+<script type="module">
+const boot=document.getElementById('boot')
+function retry(){boot.querySelector('strong').textContent='Workspace is taking longer than expected.';boot.querySelector('a').hidden=false}
+const slow=setTimeout(retry,12000)
+try{
+ if(cms){
+  await import('/routes.js')
+ }else if(location.hash!=='#inbox'){
+  const {mount}=await import('/overview.js')
+  window.signOut=async()=>{
+   if(!confirm('Sign out of the dashboard?'))return
+   const r=await fetch('/session',{method:'DELETE'}).catch(()=>null)
+   if(!r?.ok)return alert('Could not sign out. Check your connection and retry.')
+   try{sessionStorage.removeItem('spPreview');localStorage.removeItem('spPrevious')}catch{}
+   location.replace('/login.html')
+  }
+  addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+  await mount(value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'))
+ }
+}catch(err){retry();console.error(err)}
+finally{clearTimeout(slow)}
+</script></body></html>

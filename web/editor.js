@@ -1,0 +1,80 @@
+export function editor(site,defaults,rev,esc){
+const $=id=>document.getElementById(id)
+
+document.title='Website CMS • Solutions Path'
+let saved=JSON.stringify(site),tab='Home',map=[],dirty=false,busy=false
+const tabs={Home:'Homepage',Brand:'Brand & SEO',Layout:'Navigation & order',Services:'Services',Products:'Products & work',Media:'Media & ads',Academy:'Academy',Company:'Company & team',Contact:'Contact & footer',Studio:'Insights & careers'}
+const icons=['M3 10L12 3L21 10V21H15V14H9V21H3Z','M4 20L6 14L17 3L21 7L10 18ZM14 6L18 10','M3 5H21M3 12H21M3 19H21','M3 8H21V21H3ZM8 8V4H16V8M3 13H21','M12 2L22 7V17L12 22L2 17V7ZM2 7L12 12L22 7M12 12V22','M3 10H7L20 4V19L7 14H3ZM7 14L9 21H6L4 14','M1 9L12 4L23 9L12 14ZM5 11V17Q12 22 19 17V11','M12 13A5 5 0 1 0 12 3A5 5 0 1 0 12 13M3 22Q3 14 12 14T21 22','M2 5H22V19H2ZM2 5L12 13L22 5']
+document.body.innerHTML=`<div class="shell"><aside><a class="brand" href="/"><img src="SP.svg" alt="">Solutions Path</a><a href="/admin.html">← Dashboard</a><small>WEBSITE CMS</small><button onclick="signOut()">Sign out</button><div id="links"></div><div class="bottom"><a href="/media.html">Media dashboard ↗</a><a href="/inbox.html">Manage requests ↗</a><a href="/client.html">Client portal ↗</a><a href="/" target="_blank">View website ↗</a></div></aside>
+<div class="workspace"><div class="tools bar"><select aria-label="Edit section" id="jump">${Object.entries(tabs).map(([k,t])=>`<option value="${k}">${t}</option>`).join('')}</select><b id="state" role="status"></b><div class="row"><button id="discard">Discard changes</button><button class="btn alt" id="preview">Preview ↗</button><button class="btn" id="commit">Save changes</button></div></div>
+<main><div class="label">Website content</div><h2 id="title"></h2><p id="hint"></p><div id="fields"></div><button id="reset">Restore section defaults</button></main></div></div><div id="toast" role="status" hidden></div>`
+let timeout
+function note(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(timeout);timeout=setTimeout(()=>$('toast').hidden=true,5000)}
+function status(){dirty=JSON.stringify(site)!==saved;$('state').textContent=!rev?'Offline · read only':busy?'Saving…':dirty?'Unsaved changes':'Up to date';$('commit').disabled=!rev||busy||!dirty;$('discard').disabled=!dirty||busy;$('fields').inert=busy||!rev;$('reset').disabled=busy||!rev}
+function go(k){tab=k;draw();window.scrollTo(0,0)}
+$('jump').onchange=e=>go(e.target.value)
+function field(o,key){
+ const v=o[key],id=map.push([o,key])-1,attr='data-field="'+id+'"'
+ if(typeof v==='boolean')return `<label class="toggle"><input type="checkbox" ${attr} ${v?'checked':''}>${key}</label>`
+ if(key==='Logo'||key==='Image')return `<div class="upload"><img src="${esc(v|| (key==='Logo'?'/SP.svg':o===site.Home?'/path.png':'/SP.svg'))}" alt="" ${!v&&key==='Image'&&o!==site.Home?'hidden':''}><label>${key} · JPG, PNG or WebP<input type="file" accept="image/png,image/jpeg,image/webp" ${attr}></label>${v?`<button data-clear="${id}">Remove</button>`:''}</div>`
+ if(key==='Category')return `<label>Category<select ${attr}>${site.Services.Tabs.map((a,i)=>`<option value="${i}" ${i===v?'selected':''}>${esc(a.Name)}</option>`).join('')}</select></label>`
+ if(['Heading','Features','Description','Meta description','Deliverables'].includes(key))return `<label>${key}${key==='Features'?' · one per line':''}<textarea ${attr} maxlength="1600">${esc(v)}</textarea></label>`
+ return `<label>${key}<input ${attr} type="${key==='Accent'?'color':key==='Email'?'email':key==='URL'?'url':'text'}" value="${esc(v)}" maxlength="250"></label>`
+}
+const fields=o=>Object.keys(o).filter(k=>!Array.isArray(o[k])).map(k=>field(o,k)).join('')
+function draw(){
+ map=[];$('title').textContent=tabs[tab];$('jump').value=tab
+ $('hint').textContent=({Home:'Edit the opening message, buttons and main image.',Layout:'Move sections to change both the homepage and menu order. Edit menu labels inside each section.',Media:'Manage publications and the packages shown in the ad request form.',Brand:'Set the logo, accent colour and page metadata. Maintenance mode replaces the homepage with a notice.',Products:'Manage project status and planned features. Enable Calculator only for Ceiling Pro.'})[tab]||'Edit this section, preview your changes and save to your website.'
+ $('links').innerHTML=Object.keys(tabs).map((k,i)=>`<button data-tab="${k}" class="${k===tab?'active':''}"><svg viewBox="0 0 24 24"><path d="${icons[i]||icons[3]}"/></svg>${tabs[k]}</button>`).join('')
+ let obj=site[tab],base=fields(obj)
+ $('fields').innerHTML=(base?'<article>'+base+'</article>':'')+Object.entries(obj).filter(([k,v])=>Array.isArray(v)).map(([key,items])=>{
+ const fixed=['Tabs','Shortcuts','Sections'].includes(key),move=!['Tabs','Shortcuts'].includes(key)
+ return `<div class="bar listTitle"><h3>${key==='Items'?tab:key} <small>${items.length}</small></h3>${fixed?'':`<button data-op="add" data-list="${key}">＋ Add item</button>`}</div>`+items.map((item,i)=>`<article data-item="${key}${i}"><div class="bar"><b>${esc(item.Name||'New item')}</b><div class="row">${(move?['up','down']:[]).concat(fixed?[]:['remove']).map((act,j)=>`<button data-list="${key}" data-i="${i}" data-op="${act}" aria-label="${act} ${esc(item.Name)}" ${(j===0&&i===0)||(j===1&&i===items.length-1)?'disabled':''}>${['↑','↓','Remove'][j]}</button>`).join('')}</div></div>${key==='Sections'?'':fields(item)}</article>`).join('')}).join('')
+ status()
+}
+$('links').onclick=e=>{let b=e.target.closest('[data-tab]');if(b)go(b.dataset.tab)}
+$('fields').oninput=e=>{const t=e.target;if(!t.dataset.field||t.type==='file')return;const [o,k]=map[t.dataset.field];o[k]=t.type==='checkbox'?t.checked:k==='Category'?Number(t.value):t.value;status()}
+$('fields').onchange=async e=>{
+ let t=e.target;if(t.type!=='file'||!t.files[0])return
+ let [o,k]=map[t.dataset.field]
+ try{let file=t.files[0];if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>10000000)throw Error()
+ const im=await createImageBitmap(file),canvas=document.createElement('canvas'),scale=Math.min(1,(k==='Logo'?600:1400)/Math.max(im.width,im.height))
+ canvas.width=im.width*scale;canvas.height=im.height*scale;canvas.getContext('2d').drawImage(im,0,0,canvas.width,canvas.height);im.close()
+ let url=canvas.toDataURL('image/webp',.87);if(url.length>1450000)throw Error();o[k]=url;draw()
+ }catch{note('Choose a smaller JPG, PNG or WebP under 10 MB.')}
+}
+$('fields').onclick=e=>{
+ let b=e.target.closest('button');if(!b)return
+ if(b.dataset.clear){let [o,k]=map[b.dataset.clear];o[k]='';draw();return}
+ let {list,op}=b.dataset,a=site[tab][list],i=Number(b.dataset.i)
+ if(op==='remove'){if(!confirm('Remove this item from your draft?'))return;a.splice(i,1)}
+ else if(op==='add'){let v=structuredClone(defaults[tab][list][0]);for(let k of Object.keys(v))if(typeof v[k]==='string')v[k]='';a.push(v);i=a.length-1}
+ else{let j=i+(op==='up'?-1:1);[a[i],a[j]]=[a[j],a[i]];i=j}
+ draw();document.querySelector('[data-item="'+list+i+'"]')?.scrollIntoView({block:'center'})
+}
+$('reset').onclick=()=>{if(confirm('Replace this section with its original content in the draft?')){site[tab]=structuredClone(defaults[tab]);draw()}}
+$('discard').onclick=()=>{if(confirm('Discard all unsaved edits?')){site=JSON.parse(saved);draw()}}
+$('preview').onclick=()=>{try{sessionStorage.setItem('spPreview',JSON.stringify(site));window.open('/?draft#'+(site[tab].Visible?tab.toLowerCase():'home'),'_blank')}catch{note('Preview storage is full. Reduce image sizes.')} }
+$('commit').onclick=async()=>{
+ for(let [name,obj] of Object.entries(site)){
+ for(let item of [obj,...Object.values(obj).filter(Array.isArray).flat()]){
+ for(let k of ['Name','Navigation','Headline','Email','Heading'])if(k in item&&!item[k].trim()){go(name);note('Please complete '+k+' before saving.');return}
+ if(item.URL&&!/^https?:\/\/[^\s]+$/i.test(item.URL)){go(name);note('Use a full link beginning with https://');return}
+ }}
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(site.Contact.Email)){go('Contact');note('Check the contact email.');return}
+ busy=true;status()
+ try{const body=JSON.stringify(site),r=await fetch('/content.json',{method:'PUT',headers:{'Content-Type':'application/json','x-revision':rev},body})
+ if(!r.ok)throw Error(r.status===409?'Another edit was saved. Reload before editing again.':r.status===413?'Images too large. Remove or reduce them.':'Changes were not saved. Please retry.')
+ rev=(await r.json()).version;try{localStorage.setItem("spPrevious",saved)}catch{}saved=body;note('Saved to your website.')
+ }catch(e){note(e.message)}finally{busy=false;status()}
+}
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}}
+const actions=document.createElement('div');actions.className='adminActions';actions.innerHTML='<button id="history">Restore previous save</button><button id="export">Export content ↓</button><button id="assets">Image library</button>';document.querySelector('main').append(actions)
+$('export').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(site,null,2)],{type:'application/json'}));a.download='Solutions-Path-content.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+$('history').onclick=()=>{const old=localStorage.getItem('spPrevious');if(!old)return note('No previous save in this browser yet.');if(confirm('Load the last saved backup as an editable draft?')){site=JSON.parse(old);go('Home')}}
+$('assets').onclick=()=>{let images=[...new Set(JSON.stringify(site).match(/data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/=]+/g)||[])];let box=document.createElement('dialog');box.innerHTML='<button class="btn" autofocus>Close</button><h3>Website images</h3><p>Select an image to download it for reuse.</p><div class="grid">'+images.map((src,i)=>`<a download="SP-${i+1}.${src.split('/')[1].split(';')[0]}" href="${src}"><img style="width:100%;height:150px;object-fit:contain" src="${src}" alt="Download image ${i+1}"></a>`).join('')+'</div>';document.body.append(box);box.querySelector('button').onclick=()=>box.close();box.onclose=()=>box.remove();box.showModal()}
+
+
+window.onhashchange=()=>location.reload()
+draw()
+}

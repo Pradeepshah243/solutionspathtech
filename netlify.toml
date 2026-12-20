@@ -1,3 +1,17 @@
 [build]
-  command = "npm run build"
-  publish = "build"
+  command = "npm test && node build-netlify.mjs && node --test edge-tests.mjs"
+  publish = "dist"
+  edge_functions = "netlify/edge-functions"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[build.processing]
+  skip_processing = true
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "same-origin"

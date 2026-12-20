@@ -1,0 +1,139 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {amend,published} from './policy.mjs'
+import fs from 'node:fs'
+const data=JSON.parse(fs.readFileSync('defaults.json'))
+const row={owner_id:'a',payload:{status:'Under review',type:'Projects',fields:{Name:'A'},quote:{amount:'5000',scope:'Website',state:'Awaiting review'}}}
+const accept={...row.payload,status:'In progress',quote:{...row.payload.quote,state:'Approved'}}
+const client=(patch,id='a')=>amend(row,patch,id,false)
+test('Only leadership returned to visitors',()=>{assert.deepEqual(published(data).Company.People.map(p=>p.Name),['Pradeep Raut','Suraj Kumar Sah']);assert.equal(data.Company.People.length,2)})
+test('Reject another account',()=>assert.throws(()=>client(accept,'b')))
+test('Reject status edits by client',()=>assert.throws(()=>client({...row.payload,status:'Completed'})))
+test('Reject client price edits',()=>assert.throws(()=>client({...accept,quote:{...accept.quote,amount:1}})))
+test('Reject admin approval',()=>assert.throws(()=>amend(row,accept,'boss',true)))
+test('Owner can accept original quote',()=>assert.deepEqual(client(accept),accept))
+test('No approved quote rewrite',()=>assert.throws(()=>amend({...row,payload:accept},row.payload,'boss',true)))
+test('Message role derived from actor',()=>assert.equal(client({...row.payload,notes:[{text:'ok',who:'Studio'}]}).notes[0].who,'Client'))
+test('Studio can send an estimate',()=>assert.equal(amend(row,{...row.payload,quote:{...row.payload.quote,amount:'2000'}},'boss',true).quote.amount,'2000'))
+test('Existing messages cannot be erased',()=>assert.throws(()=>amend({...row,payload:{...row.payload,notes:[{who:'Client',text:'hi'}]}},row.payload,'boss',true)))
+test('HTTP session, portals, CMS and brief permissions with a simulated Supabase service',async t=>{
+ const admin='aaaabbbb-2222-4444-8888-111111111111'
+ Object.assign(process.env,{PORT:'0',APP_ORIGIN:'http://localhost:3000',SUPABASE_URL:'https://fixture.supabase.co',SUPABASE_SECRET_KEY:'fixture',SUPABASE_PUBLISHABLE_KEY:'public',ADMIN_USER_ID:admin})
+ delete process.env.RENDER;delete process.env.RENDER_EXTERNAL_URL
+ const real=global.fetch
+ const records=[]
+ global.fetch=async(url,opts)=>{
+  const u=new URL(url)
+  assert.equal(u.hostname,'fixture.supabase.co')
+  if(u.pathname==='/auth/v1/token'){
+   const {email}=JSON.parse(opts.body)
+   return Response.json({access_token:email,expires_in:3600,user:{id:email}})
+  }
+  if(u.pathname==='/auth/v1/user')return Response.json({id:opts.headers.Authorization.split(' ')[1]})
+  if(u.pathname==='/rest/v1/sp_requests'){
+   if(opts.method==='POST'){
+    records.push({...JSON.parse(opts.body),revision:1})
+    return Response.json(records)
+   }
+   return Response.json(records.filter(r=>!u.searchParams.has('owner_id')||u.searchParams.get('owner_id')==='eq.'+r.owner_id))
+  }
+  if(u.pathname.startsWith('/storage/v1/object/sp-briefs/'))return new Response('sample')
+  throw Error('unexpected path')
+ }
+ const mock=global.fetch
+ global.Deno={env:{get:key=>key==='SUPABASE_URL'?'https://fixture.supabase.co':'test'}}
+ const {handle}=await import('./supabase/functions/sp-portal/index.js')
+ global.fetch=async(url,opts)=>{
+  const u=new URL(url)
+  if(u.pathname.startsWith('/functions/v1/'))return handle(new Request(url,opts))
+  if(u.pathname==='/rest/v1/rpc/sp_verified_clients')return Response.json(1)
+  if(u.pathname==='/rest/v1/sp_admin_access')return Response.json([{user_id:admin,email:'owner@example.test'}])
+  if(u.pathname==='/auth/v1/user'){
+   const id=opts.headers.Authorization.split(' ')[1]
+   return Response.json({id,email_confirmed_at:id==='unverified'?null:'2026-01-01',email:id===admin?'owner@example.test':'client@example.test'})
+  }
+  if(u.pathname==='/auth/v1/resend'){
+   assert.deepEqual(JSON.parse(opts.body),{email:'admin@example.org',type:'signup'})
+   return Response.json({})
+  }
+  if(u.pathname==='/auth/v1/signup')return Response.json({code:'over_email_send_rate_limit'},{status:429})
+  if(u.pathname==='/auth/v1/token'&&JSON.parse(opts.body).email==='pending@example.org')return Response.json({code:'email_not_confirmed'},{status:400})
+  if(u.pathname==='/auth/v1/token')return mock('https://fixture.supabase.co'+u.pathname,opts)
+  return mock(url,opts)
+ }
+ const {server}=await import('./server.mjs')
+ t.after(()=>{global.fetch=real;server.close()})
+ if(!server.listening)await new Promise(r=>server.once('listening',r))
+ const request=(path,cookie='',method='GET',body)=>real('http://127.0.0.1:'+server.address().port+path,{method,body,redirect:'manual',headers:{origin:process.env.APP_ORIGIN,cookie}})
+ assert.equal((await request('/healthz')).status,200)
+ assert.equal((await request('/private.json')).status,404)
+ assert.equal((await request('/server.mjs')).status,404)
+ const login=async email=>(await request('/session','','POST',JSON.stringify({email,password:'fixture'}))).headers.get('set-cookie').split(';')[0]
+ assert.equal((await request('/session','','POST',JSON.stringify({email:'unverified',password:'test'}))).status,401)
+ const payload=JSON.stringify({email:'admin@example.org',password:'fixture-only-example'})
+ assert.equal((await request('/register','','POST',payload)).status,429)
+ assert.equal((await request('/resend','','POST',payload)).status,200)
+ assert.equal((await request('/session','','POST',JSON.stringify({email:'pending@example.org',password:'fixture'}))).status,403)
+ const a=await login('a'),b=await login('b'),boss=await login(admin)
+ assert.equal((await request('/admin.html')).status,303)
+ assert.equal((await request('/admin.html',a)).headers.get('location'),'/client.html')
+ assert.equal((await request('/admin.html',boss)).status,200)
+ assert.equal((await request('/api/dashboard',a)).status,403)
+ assert.equal((await request('/api/dashboard')).status,401)
+ assert.deepEqual(await (await request('/api/dashboard',boss)).json(),{clients:1})
+ assert.equal((await request('/content.json',a,'PUT','{}')).status,403)
+ assert.equal((await request('/api/requests')).status,401)
+ const f=new FormData()
+ f.set('type','Projects');f.set('fields',JSON.stringify({Name:'Client',Email:'example@example.org',Details:'Brief'}))
+ f.set('attachment',new Blob(['sample'],{type:'application/pdf'}),'test.pdf')
+ const response=await request('/api/requests',a,'POST',f)
+ assert.equal(response.status,201)
+ const path='/api/requests/'+(await response.json()).id
+ assert.equal((await request(path,b)).status,404)
+ assert.equal((await request(path,a)).status,200)
+ assert.equal((await request(path,boss)).status,200)
+ assert.deepEqual(await (await request('/api/requests',b)).json(),[])
+ assert.equal((await request('/session',a,'DELETE')).headers.get('set-cookie').includes('Max-Age=0'),true)
+})
+import {report} from './web/overview.js'
+const now='2026-12-18T18:30:00Z'
+const ticket={...accept,id:'one',created:now,fields:{Name:'A'},type:'Projects'}
+test('Approved amounts remain separate from received revenue',()=>{
+ const x=report([ticket,{...ticket,type:'Advertising',id:'two',status:'Completed'}],now)
+ assert.equal(x.ads.length,1);assert.equal(x.projects.length,1);assert.equal(x.approved.length,2);assert.equal(x.months.at(-1).revenue,0)
+})
+test('Monthly receipts and requests use Nepal time',()=>{
+ const x=report([{...ticket,created:'2026-11-30T18:20:00Z',paidOn:'2026-12-01'}],now)
+ assert.equal(x.months.at(-1).requests,1);assert.equal(x.months.at(-1).revenue,5000)
+})
+test('Client cannot mark paid',()=>assert.throws(()=>amend({...row,payload:ticket},{...ticket,paidOn:'2026-01-01'},'a',false)))
+test('Unapproved quote cannot be marked paid',()=>assert.throws(()=>amend(row,{...row.payload,paidOn:'2026-01-01'},'boss',true)))
+test('Only valid receipt dates can be recorded or cleared',()=>{
+ const change=paidOn=>amend({...row,payload:ticket},{...ticket,paidOn},'boss',true)
+ assert.throws(()=>change('2024-02-31'));assert.throws(()=>change('2099-01-01'))
+ const paid=change('2024-02-02')
+ assert.equal(paid.paidOn,'2024-02-02')
+ assert.equal(amend({...row,payload:paid},{...paid,paidOn:null},'boss',true).paidOn,undefined)
+})
+test('New client notes trigger a notification, studio notes do not',()=>{
+ const x=report([{...ticket,quote:null,notes:[{who:'Client',text:'hi'},{who:'Studio',text:'hello'}]}],now)
+ assert.equal(x.events.length,1);assert.equal(x.events[0].text,'hi')
+})
+
+import {price,ledger,docNo} from './web/billing.js'
+const calc=price([{name:'Design',qty:2,rate:'500.25'},{name:'Code',qty:1,rate:'2000'}],'100.50','13')
+const item={...row,id:'11112222-3333-4444-5555-666677778888'}
+const sent=amend(item,{...item.payload,quote:{...calc,scope:'Website',state:'Awaiting review'}},'boss',true)
+const signed=amend({...item,payload:sent},{...sent,quote:{...sent.quote,state:'Approved'},status:'In progress'},'a',false)
+const pay=(d,amount,date='2024-02-02',staff=true)=>amend({...item,payload:d},{...d,payment:{amount,method:'Bank',date}},'a',staff)
+const partial=pay(signed,'1000.25')
+test('VAT on discounted lines',()=>assert.equal(sent.quote.amount,'3277.00'))
+test('Payment totals',()=>assert.equal(ledger(partial).due,227675))
+test('Exact final installment',()=>assert.equal(ledger(pay(partial,'2276.75')).state,'Paid'))
+test('Reject excess',()=>assert.throws(()=>pay(partial,'2276.76')))
+test('Reject forged client payment',()=>assert.throws(()=>pay(signed,'1','2024-01-01',false)))
+test('Reject changes to payment history',()=>assert.throws(()=>amend({...item,payload:partial},{...partial,payments:[]},'boss',true)))
+test('Reject future payment',()=>assert.throws(()=>pay(signed,'1','2099-12-31')))
+test('No pending payments',()=>assert.throws(()=>pay(sent,'1')))
+test('Stable invoice reference',()=>assert.equal(docNo({...partial,id:item.id},true),docNo({...signed,id:item.id},true)))
+test('Monthly receipts only',()=>assert.equal(report([{...pay(partial,'2276.75','2024-03-03'),created:'2024-01-01'}],Date.parse('2024-03-15')).months.at(-1).revenue,2276.75))
