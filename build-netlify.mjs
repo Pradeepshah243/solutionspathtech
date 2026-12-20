@@ -12,3 +12,9 @@ cpSync('defaults.json','dist/defaults.json')
 mkdirSync('netlify/edge-functions',{recursive:true})
 const source=read('portal-edge.mjs','utf8').replace("import {base,pub} from './project.mjs'",()=>read('project.mjs','utf8').replace('export const','const'))
 write('netlify/edge-functions/portal.js', 'const pages='+JSON.stringify(pages)+'\n'+source)
+
+// Keep private pages and previews out of search, and point the homepage to the company domain.
+const production = process.env.CONTEXT === 'production'
+const blocks = production ? ['/login.html','/login','/media.html','/media','/defaults.json'] : ['/*']
+write('dist/_headers',blocks.map(path=>path+'\n  X-Robots-Tag: noindex, nofollow\n').join('\n'))
+if(production)write('dist/index.html',read('web/index.html','utf8').replace('<head>','<head><link rel="canonical" href="https://solutionspathtechnology.com.np/">'))
