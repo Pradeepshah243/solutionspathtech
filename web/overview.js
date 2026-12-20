@@ -66,7 +66,7 @@ export async function mount(esc){
   $('board').innerHTML=`<div class="cards">${cards.map(([name,value,hint,list],i)=>`<${list?'button data-card="'+i+'"':'article'} class="card c${i}"><span>${name}${list?'<em>↗</em>':''}</span><b>${value}</b><span>${hint}</span></${list?'button':'article'}>`).join('')}</div>
   <div class="split"><article><div class="head"><h2>Six-month activity</h2><div class="switch">${['requests','revenue'].map(k=>`<button data-mode="${k}" aria-pressed="${mode===k}">${k}</button>`).join('')}</div></div>
   <div class="chart">${months.map(m=>`<div title="${m.key} · ${mode==='requests'?m.requests:amount(m.revenue)}"><b>${m[mode].toLocaleString('en-IN')}</b><div style="height:${Math.max(2,118*m[mode]/max)}px"></div><span>${m.name}</span></div>`).join('')}</div>
-  <p>${mode==='requests'?'Requests by month received':'Full payments recorded in NPR'} · Nepal time</p></article>
+  <p>${mode==='requests'?'Requests by month received':'Payments received in NPR, including instalments'} · Nepal time</p></article>
   <article><div class="head"><h2>Recent messages</h2><button id="all">View all</button></div>${messages.slice(0,3).join('')||empty('No messages yet.')}</article></div>
   <div class="split"><article><div class="head"><h2>Latest requests</h2><a href="/inbox.html">Inbox ↗</a></div>${rows.slice(0,5).map(x=>row(x)).join('')||empty('No requests yet.')}</article>
   <article><div class="head"><h2>Upcoming campaigns</h2><a href="/media.html?tab=Calendar">Calendar ↗</a></div>${upcoming.slice(0,4).map(x=>row(x,label(x),x.fields.Date)).join('')||empty('No open campaigns scheduled.')}</article></div>`

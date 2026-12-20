@@ -49,3 +49,29 @@ dialog .lines > div > b + span {min-width:0;overflow-wrap:anywhere;word-break:no
 .billing:not(:empty){display:block;margin:20px 0;padding:20px;background:#f3f6ff;border-radius:16px;color:#10214a;overflow-wrap:anywhere}
 .billing h3,.billing h4{margin:18px 0 6px}.billing h3:first-child{margin-top:0}.billing summary,.billing .link{cursor:pointer;color:#153ebc;font-weight:bold}.billing details{margin:14px 0}.billing p{color:#526282;font-size:14px}.billing .pair,.serviceLine{display:grid;gap:8px;grid-template-columns:1fr 1fr}.billing input,.billing select{color:#10214a;background:white;min-width:0;padding:10px;width:100%}.serviceLine{grid-template-columns:minmax(0,1fr) 70px 130px 30px;margin:10px 0}.serviceLine button{font-size:24px;color:#9d2828}.billrows>div{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:9px 0;border-bottom:1px solid #d6dff5;font-size:14px}.billrows{margin:12px 0}.billing output{display:block;font-weight:bold;padding-top:10px}.billing label{color:#10214a}
 @media(max-width:640px){.billing:not(:empty){padding:12px}.serviceLine{grid-template-columns:60px 1fr 28px}.serviceLine input:first-child{grid-column:1/-1}.billing .pair{grid-template-columns:1fr}}
+#invoiceFilter{width:auto;max-width:100%;margin:0;font:inherit;padding:12px;border:1px solid var(--line);border-radius:10px}
+.invoiceTotals .metrics article{min-width:0;background:#f5f8ff;padding:16px}
+.invoiceTotals .metrics b{font-size:clamp(17px,2vw,25px);letter-spacing:-.03em;overflow-wrap:anywhere}
+.invoiceTotals article:last-child b{color:#153ebc}
+.request.invoiceRow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) 130px;overflow-wrap:anywhere}
+.invoiceMoney{text-align:right;font-variant-numeric:tabular-nums}
+.invoiceRow .badge{justify-self:end}
+.badge[data-payment="Paid"]{background:#dff6ed;color:#07533e}
+.badge[data-payment="Partially paid"]{background:#fff1ce;color:#714900}
+.night .invoiceTotals .metrics article{background:#15213c;color:white}
+.night .invoiceTotals article:last-child b{color:#aec8ff}
+@media(max-width:700px){
+ .board:has(#invoiceFilter) .bar{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+ #invoiceFilter,.board #find{width:100%;max-width:none;font-size:16px}
+ .invoiceTotals .metrics{display:grid;grid-template-columns:minmax(0,1fr)}
+ .invoiceTotals .metrics article{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;padding:10px;gap:4px}
+ .request.invoiceRow{grid-template-columns:minmax(0,1fr) auto;gap:10px}
+ .invoiceRow>span:first-child{grid-column:1/-1}
+ .invoiceMoney{text-align:left}
+ dialog .billing input,dialog .billing select,dialog textarea{font-size:16px;min-width:0}
+ dialog .billing .btn,dialog .actions .btn{width:100%;min-height:44px;justify-content:center}
+ dialog h2{font-size:26px;overflow-wrap:anywhere}
+ dialog .billing .link{min-height:44px;text-align:left}
+ .dashboard .tabs{flex-wrap:wrap;gap:6px}
+ .dashboard .tabs button{flex:none;min-height:44px}
+}

@@ -1,5 +1,5 @@
 import {PDFDocument,rgb,fontkit} from './pdf-lib.js'
-import {docNo,today,ledger,cents} from './billing.js'
+import {docNo,today,ledger,cents,documentDate} from './billing.js'
 const navy=rgb(.045,.10,.23),blue=rgb(.08,.24,.84),gray=rgb(.31,.39,.51),pale=rgb(.94,.96,1),white=rgb(1,1,1)
 const fmt=p=>(p/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})
 export async function downloadPDF(d,invoice,C){
@@ -53,8 +53,9 @@ export async function downloadPDF(d,invoice,C){
  }
  start()
  text('PREPARED FOR',40,y,9,blue,true)
- text(invoice?'Approval date':'Quote date',555,y,9,gray,false,true)
- text((invoice?d.invoiced:q.issued)||'Not recorded',555,y+20,11,navy,true,true)
+ const stamp=documentDate(d,invoice)
+ text(stamp.label,555,y,9,gray,false,true)
+ text(stamp.date,555,y+20,11,navy,true,true)
  y+=21;para(d.fields.Name,320,14,true);para(d.fields.Email,320,10,false,gray)
  y+=15;para(q.scope);y+=10
  function header(){

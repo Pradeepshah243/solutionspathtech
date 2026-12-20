@@ -31,3 +31,12 @@ dialog{width:min(94vw,600px);max-height:80vh;color:inherit}dialog::backdrop{back
 .placeholders .card{min-height:145px;pointer-events:none}
 .placeholders .card:before,.placeholders .card:after{content:"";display:block;width:50%;height:14px;border-radius:5px;background:#edf1fa}
 .placeholders .card:after{width:30%;height:35px}
+@media(max-width:600px){
+ .tools{flex-wrap:wrap}
+ .tools>*,nav a{min-height:44px}
+ .cards .card:nth-child(n+5){grid-column:1/-1}
+ .chart{overflow-x:auto}
+ .chart>div{min-width:55px}
+ .entry,dialog{overflow-wrap:anywhere}
+}
+@media(max-width:360px){.cards{grid-template-columns:minmax(0,1fr)}aside .logo{font-size:15px}.foot{gap:9px}}

@@ -23,3 +23,25 @@ export function ledger(d){
 export function docNo(d,invoice=false){
  return (invoice?'INV-':'QT-')+d.id.replaceAll('-','').slice(0,12).toUpperCase()+(invoice?'':'-R'+(d.quote.version||1))
 }
+
+export function documentDate(d,invoice){
+ const date=invoice?d.invoiced:d.quote.issued
+ return date?{label:invoice?'Approval date':'Quote date',date}:{label:'PDF generated (NPT)',date:today()}
+}
+export function invoiceSummary(rows){
+ const totals={total:0,paid:0,due:0}
+ for(const d of rows){
+  if(d.quote?.state!=='Approved')continue
+  const {paid,due}=ledger(d)
+  totals.total+=paid+due
+  totals.paid+=paid
+  totals.due+=due
+ }
+ return totals
+}
+export function matchInvoice(d,query,state){
+ if(d.quote?.state!=='Approved')return false
+ const status=ledger(d).state
+ const text=[docNo(d,true),status,d.quote.amount,d.quote.scope,...Object.values(d.fields)].join(' ')
+ return (!state||state===status)&&text.toLowerCase().includes(query.trim().toLowerCase())
+}
