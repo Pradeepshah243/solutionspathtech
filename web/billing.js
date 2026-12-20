@@ -20,8 +20,12 @@ export function ledger(d){
  const paid=entries.reduce((n,p)=>n+cents(p.amount),0)
  return {entries,paid,due:total-paid,state:!paid?'Unpaid':paid===total?'Paid':'Partially paid'}
 }
+export function legacyInvoiceNo(d){
+ return 'INV-'+d.id.replaceAll('-','').slice(0,12).toUpperCase()
+}
 export function docNo(d,invoice=false){
- return (invoice?'INV-':'QT-')+d.id.replaceAll('-','').slice(0,12).toUpperCase()+(invoice?'':'-R'+(d.quote.version||1))
+ if(invoice)return /^SPT-INV-\d{4}-\d{2}-\d{4,}$/.test(d.invoiceNo)?d.invoiceNo:legacyInvoiceNo(d)
+ return 'QT-'+d.id.replaceAll('-','').slice(0,12).toUpperCase()+'-R'+(d.quote.version||1)
 }
 
 export function documentDate(d,invoice){
@@ -42,6 +46,6 @@ export function invoiceSummary(rows){
 export function matchInvoice(d,query,state){
  if(d.quote?.state!=='Approved')return false
  const status=ledger(d).state
- const text=[docNo(d,true),status,d.quote.amount,d.quote.scope,...Object.values(d.fields)].join(' ')
+ const text=[docNo(d,true),legacyInvoiceNo(d),status,d.quote.amount,d.quote.scope,...Object.values(d.fields)].join(' ')
  return (!state||state===status)&&text.toLowerCase().includes(query.trim().toLowerCase())
 }
