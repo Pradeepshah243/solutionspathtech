@@ -1,4 +1,5 @@
 // Delivery stays off until both domain verification and explicit activation.
+if(typeof Deno!=='undefined')console.info('Portal notifications: '+(!Deno.env.get('SP_RESEND_KEY')?'key missing':Deno.env.get('SP_EMAIL_ENABLED')==='true'?'enabled':'disabled'))
 const site='https://solutionspathtechnology.com.np'
 const address='solutionspathtechnology.com.np'
 const categories={Projects:'info',Advertising:'info',Academy:'info',Careers:'careers',Support:'support'}
@@ -40,6 +41,7 @@ export async function notify({before,row,staff,lookup,send=fetch,key}){
 export function scheduleNotice(before,row,staff,lookup){
  try{
   if(Deno.env.get('SP_EMAIL_ENABLED')!=='true')return
+  if(before&&Deno.env.get('SP_EMAIL_UPDATES')!=='true')return
   const key=Deno.env.get('SP_RESEND_KEY')
   if(!key)return
   const task=notify({before,row,staff,lookup,key}).catch(()=>console.warn('Portal email delivery failed'))

@@ -58,3 +58,32 @@ if(process.env.CONTEXT==='deploy-preview'){
  canvas.toBlob(file=>check(file,true),'image/jpeg',.78)
  </script></html>`)
 }
+
+// Exercise the published layout at phone and desktop widths without writing to the CMS.
+if(process.env.CONTEXT==='deploy-preview'){
+ write('dist/layout-check.html',`<!doctype html><html lang="en"><meta charset="utf-8"><title>Layout check</title>
+ <style>body{font:16px system-ui;color:#081334}iframe{border:1px solid #ddd;height:800px}section{display:inline-block;vertical-align:top}</style>
+ <h1>Solutions Path · Layout check</h1><div id="results"></div>
+ <script type="module">
+ for(const width of [390,1440]){
+  const section=document.createElement('section'),frame=document.createElement('iframe'),status=document.createElement('p')
+  frame.width=width;frame.title=width+' px homepage';status.textContent=frame.title+' loading'
+  section.append(status,frame);document.body.append(section)
+  frame.onload=async()=>{
+   const doc=frame.contentDocument,w=frame.contentWindow
+   const until=async fn=>{for(let i=0;i<160&&!fn();i++)await new Promise(done=>setTimeout(done,100))}
+   await until(()=>doc.querySelector('#company'))
+   await doc.fonts.ready
+   const fits=doc.documentElement.scrollWidth<=width
+   const email=['info','support','careers'].every(name=>doc.querySelector('footer a[href="mailto:'+name+'@solutionspathtechnology.com.np"]'))
+   const profile=!!doc.querySelector('a[href="https://rautpradeep.com.np/"] svg')
+   const atCompany=()=>doc.querySelector('nav a.active')?.hash==='#company'
+   doc.querySelector('#company')?.scrollIntoView({behavior:'instant'})
+   await until(atCompany)
+   status.textContent=width+' px · '+Object.entries({fits,email,profile,scroll:atCompany()}).map(([name,ok])=>name+' '+(ok?'PASS':'FAIL')).join(' · ')
+   w.scrollTo({top:0,behavior:'instant'})
+  }
+  frame.src='/'
+ }
+ </script></html>`)
+}
