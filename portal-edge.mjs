@@ -102,6 +102,11 @@ export default async function portal(req){
   const r=await call('/functions/v1/sp-portal'+path,token,method,get?undefined:req.body,headers)
   if(r.status===401&&get&&path==='/session'){cookie('',0);return json({signedIn:false,admin:false})}
   for(const k of ['content-type','content-disposition','x-revision'])if(r.headers.has(k))out.set(k,r.headers.get(k))
+  // Only the anonymous homepage copy may be reused by this browser.
+  if(get && path==='/content.json' && !token && r.status===200 && new URL(req.url).search==='?published=1'){
+   out.set('Cache-Control','private, max-age=30')
+   out.set('Vary','Cookie')
+  }
   return new Response(r.body,{status:r.status,headers:out})
  }catch(e){return fail(e instanceof SyntaxError?400:502)}
 }

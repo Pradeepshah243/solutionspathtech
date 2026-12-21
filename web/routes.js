@@ -56,7 +56,7 @@ const pubs=visible(M.Items),channels=pubs.map(a=>a.Name),packages=visible(M.Pack
 if(channels.length>1)channels.push(channels.length===2?'Both pages':'All pages')
 const training=Object.fromEntries(visible(A.Courses).map(a=>[a.Name,a.Description]))
 const order=L.Sections.map(x=>x.Name).filter(k=>site[k].Visible)
-nav.innerHTML=['Home',...order].map(k=>`<a href="/#${k.toLowerCase()}">${safe(site[k].Navigation)}</a>`).join('')
+nav.innerHTML=['Home',...order].map(k=>`<a href="${document.body.dataset.page?'/':''}#${k.toLowerCase()}">${safe(site[k].Navigation)}</a>`).join('')
 document.body.style.setProperty('--b',B.Accent)
 if(!document.body.dataset.page)document.title=B['Page title']
 const meta=document.querySelector('meta[name=description]')||document.createElement('meta');meta.name='description';meta.content=B['Meta description'];document.head.append(meta)
@@ -84,7 +84,7 @@ function detail(i,j){const a=list[i][j];show(a.Name,`${image(a.Image)}<p>${safe(
 function person(i){const v=people[i];show(v.Name,image(v.Image,'bio')+'<h3>'+safe(v.Role)+'</h3><p>'+safe(v.Introduction)+'</p>'+profileIcons(v,safe)+' <button class="link" onclick="ask()">Contact the team ↗</button>')}
 function article(i){show(art[i].Name,image(art[i].Image)+'<p>'+safe(art[i].Description)+'</p>')}
 function careers(){const jobs=visible(studioData.Openings);show('Careers & internships',jobs.map((v,i)=>`<h3>${safe(v.Name)}</h3><p>${safe(v.Description)}</p><button class="link" data-job="${i}">Express interest ↗</button>`).join('')||'<p>No listings at present.</p>');panel.querySelectorAll('[data-job]').forEach(b=>b.onclick=()=>form('Careers','Career enquiry',select('Interest',jobs.map(j=>j.Name),+b.dataset.job)))}
-function guide(){show('How can we help?',`<p>Choose a topic for a quick answer.</p><div class="lines"><button onclick="ask()">Discuss a software project</button>${M.Visible?'<a href="/media.html">Compare media placements ↗</a>':''}${A.Visible?'<a href="/#academy" onclick="modal.close()">Find training</a>':''}<button onclick="support()">Request support</button></div>`)}
+function guide(){show('How can we help?',`<p>Choose a topic for a quick answer.</p><div class="lines"><button onclick="ask()">Discuss a software project</button>${M.Visible?'<a href="/media.html">Compare media placements ↗</a>':''}${A.Visible?'<a href="#academy" onclick="modal.close()">Find training</a>':''}<button onclick="support()">Request support</button></div>`)}
 function support(){form('Support','Open a support ticket','<label>Subject<input name="Subject" required maxlength="100"></label>')}
 function terms(){show('Terms','<p>Requests are subject to studio review. Approving an estimate records your decision. Payments are handled separately.</p>')}
 function night(){document.body.classList.toggle('night');try{localStorage.setItem('spTheme',document.body.classList.contains('night')?'night':'day')}catch{}}
@@ -101,8 +101,15 @@ function section(k){
  return `<section id="${k.toLowerCase()}" class="${style}"><div class="wrap">${inner}</div></section>`
 }
 if(!document.body.dataset.page){
-$('publicSite').innerHTML=`<section id="home" class="hero"><div class="wrap"><div class="intro"><div class="label">${safe(H.Label)}</div><h1>${safe(H.Headline)}<br><em>${safe(H.Highlight)}</em></h1><p>${safe(H.Description)}</p><div class="actions"><button class="btn" onclick="ask()">${safe(H['Primary button'])} ↗</button>${S.Visible?'<a class="btn alt" href="#services">'+safe(H['Secondary button'])+' ↓</a>':''}</div></div><div class="art"><img src="${img(H.Image)||'/path.webp'}" alt=""></div></div></section>`+
-(H.Shortcuts?'<div class="strip"><div class="wrap grid">'+L.Shortcuts.map((v,i)=>{const k=['Services','Services','Media','Academy'][i];return site[k].Visible?`<a href="#${k.toLowerCase()}" onclick="filter(${i})">${icon(i)}<span>${safe(v.Name)}<small>${safe(v.Subtitle)}</small></span></a>`:''}).join('')+'</div></div>':'')+order.map(section).join('')
+// Keep the first paint and its decoded image while published content arrives.
+$('pendingSections')?.remove()
+const hero=$('home')
+hero.querySelector('.label').textContent=H.Label
+hero.querySelector('h1').innerHTML=`${safe(H.Headline)}<br><em>${safe(H.Highlight)}</em>`
+hero.querySelector('p').textContent=H.Description
+hero.querySelector('.actions').innerHTML=`<button class="btn" onclick="ask()">${safe(H['Primary button'])} ↗</button>${S.Visible?'<a class="btn alt" href="#services">'+safe(H['Secondary button'])+' ↓</a>':''}`
+if(img(H.Image))hero.querySelector('.art img').src=H.Image
+hero.insertAdjacentHTML('afterend',(H.Shortcuts?'<div class="strip"><div class="wrap grid">'+L.Shortcuts.map((v,i)=>{const k=['Services','Services','Media','Academy'][i];return site[k].Visible?`<a href="#${k.toLowerCase()}" onclick="filter(${i})">${icon(i)}<span>${safe(v.Name)}<small>${safe(v.Subtitle)}</small></span></a>`:''}).join('')+'</div></div>':'')+order.map(section).join(''))
 filter(0)
 if(site.Studio.Visible)$('publicSite').insertAdjacentHTML('beforeend',studio())
 if(B['Maintenance mode']){nav.innerHTML='';$('publicSite').innerHTML='<section class="wrap"><h2>'+safe(B['Maintenance message'])+'</h2></section>'}
@@ -435,7 +442,7 @@ function kit(){
 }
 function changeCategory(c){category=c;invoiceState=invoiceQuery='';render()}
 function render(){
- if(!page){if(location.hash)$(location.hash.slice(1))?.scrollIntoView();return}
+ if(!page)return
  const adList=data.filter(d=>d.type==='Advertising'),active=data.filter(d=>!['Completed','Closed'].includes(d.status)),quotes=data.filter(d=>d.quote)
  const heading=media?'Media dashboard':admin?'Enquiry inbox':'Client portal'
  const tabs=media?['Media kit','Rate card','Calendar','Campaigns']:admin?['All','Projects','Advertising','Academy','Support','Careers','Quotes','Invoices']:['All','Projects','Advertising','Quotes','Invoices','Support','Academy','Careers']
@@ -476,8 +483,14 @@ if(!page&&!B['Maintenance mode']){
  document.querySelector('header .row').insertAdjacentHTML('afterbegin','<button class="help" onclick="guide()" aria-label="Quick help">?</button>')
  if(C.WhatsApp)document.querySelector('footer .row').insertAdjacentHTML('beforeend',ext('https://wa.me/'+C.WhatsApp.replace(/\D/g,''),'WhatsApp'))
 }
-window.onhashchange=()=>{if(page==='admin')location.reload();else render()};render()
-if(home&&location.hash)document.getElementById(location.hash.slice(1))?.scrollIntoView()
+if(page){
+ window.onhashchange=()=>{if(page==='admin')location.reload();else render()}
+ render()
+}else if(location.hash && scrollY===0){
+ // Late-mounted sections missed the browser's initial fragment navigation.
+ const target=$(location.hash.slice(1))
+ if(target?.matches('#publicSite section'))target.scrollIntoView({behavior:'instant'})
+}
 if(page&&auth.signedIn){await sync(firstRequests);
  const target=new URLSearchParams(location.search).get('request')
  if(target){
@@ -486,13 +499,32 @@ if(page&&auth.signedIn){await sync(firstRequests);
   else if($('syncState'))$('syncState').textContent='Request unavailable. Refresh to check for changes.'
  }
  window.addEventListener("pageshow",e=>{if(e.persisted)sync()})}
-if(!page){
- const highlight=()=>{
-  const current=[...document.querySelectorAll('section[id]')].filter(s=>s.offsetHeight && s.getBoundingClientRect().top<=Math.max(110,innerHeight*.28)).pop()
-  for(const a of nav.children)a.classList.toggle('active',a.hash==='#'+(current?.id||'home'))
+if(!page && nav.children.length){
+ const entries=Array.from(nav.children,link=>({link,section:$(link.hash.slice(1))})).filter(e=>e.section)
+ let active,frame=0,threshold
+ function highlight(){
+  frame=0
+  const y=scrollY+threshold
+  let next=entries[0]?.link
+  for(const item of entries)if(item.top<=y)next=item.link
+  if(next===active)return
+  active?.classList.remove('active')
+  next?.classList.add('active')
+  active=next
  }
- addEventListener('scroll',highlight,{passive:true})
- addEventListener('resize',highlight)
- highlight()
+ function schedule(){if(!frame)frame=requestAnimationFrame(highlight)}
+ function measure(){
+  const y=scrollY
+  threshold=Math.max(110,innerHeight*.28)
+  for(const item of entries)item.top=item.section.getBoundingClientRect().top+y
+  schedule()
+ }
+ const observer=new ResizeObserver(measure)
+ for(const item of entries)observer.observe(item.section)
+ observer.observe($('publicSite'))
+ observer.observe(document.querySelector('header'))
+ addEventListener('scroll',schedule,{passive:true})
+ addEventListener('resize',measure)
+ measure()
 }
 }

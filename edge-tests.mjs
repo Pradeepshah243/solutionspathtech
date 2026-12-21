@@ -103,3 +103,15 @@ test('Notification links preserve only valid request IDs through login',async()=
   assert.equal(invalid.headers.get('location'),'/login.html?next='+path)
  }
 })
+test('Short browser cache is restricted to successful anonymous homepage content',async t=>{
+ const orig=global.fetch;t.after(()=>global.fetch=orig)
+ global.fetch=async()=>Response.json({})
+ const path='/content.json?published=1'
+ const res=await request(path)
+ assert.equal(res.headers.get('cache-control'),'private, max-age=30')
+ assert.equal(res.headers.get('vary'),'Cookie')
+ for(const r of [await request('/content.json'),await request(path,'GET','__Host-sp=staff'),await request('/session')])
+  assert.match(r.headers.get('cache-control'),/no-store/)
+ global.fetch=async()=>new Response(null,{status:503})
+ assert.match((await request(path)).headers.get('cache-control'),/no-store/)
+})
