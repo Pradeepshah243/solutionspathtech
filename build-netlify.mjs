@@ -65,10 +65,10 @@ if(process.env.CONTEXT==='deploy-preview'){
  <style>body{font:16px system-ui;color:#081334}iframe{border:1px solid #ddd;height:800px}section{display:inline-block;vertical-align:top}</style>
  <h1>Solutions Path · Layout check</h1><div id="results"></div>
  <script type="module">
+ const homepage=await (await fetch("/")).text()
  for(const width of [390,1440]){
   const section=document.createElement('section'),frame=document.createElement('iframe'),status=document.createElement('p')
   frame.width=width;frame.title=width+' px homepage';status.textContent=frame.title+' loading'
-  section.append(status,frame);document.body.append(section)
   frame.onload=async()=>{
    const doc=frame.contentDocument,w=frame.contentWindow
    const until=async fn=>{for(let i=0;i<160&&!fn();i++)await new Promise(done=>setTimeout(done,100))}
@@ -83,7 +83,8 @@ if(process.env.CONTEXT==='deploy-preview'){
    status.textContent=width+' px · '+Object.entries({fits,email,profile,scroll:atCompany()}).map(([name,ok])=>name+' '+(ok?'PASS':'FAIL')).join(' · ')
    w.scrollTo({top:0,behavior:'instant'})
   }
-  frame.src='/'
+  frame.srcdoc=homepage
+  section.append(status,frame);document.body.append(section)
  }
  </script></html>`)
 }
