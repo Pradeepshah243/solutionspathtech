@@ -148,10 +148,17 @@ export async function preparePhoto(file,limit,maxLength=1450000){
    const scale=Math.min(1,size/Math.max(im.width,im.height))
    canvas.width=Math.max(1,Math.round(im.width*scale))
    canvas.height=Math.max(1,Math.round(im.height*scale))
-   canvas.getContext('2d').drawImage(im,0,0,canvas.width,canvas.height)
+   const ctx=canvas.getContext('2d')
+   ctx.drawImage(im,0,0,canvas.width,canvas.height)
    for(const quality of [.87,.75,.64]){
     let data=canvas.toDataURL('image/webp',quality)
-    if(data.startsWith('data:image/png')&&/jpe?g|heic|heif/i.test(file.type||file.name))data=canvas.toDataURL('image/jpeg',quality)
+    if(data.startsWith('data:image/png')&&(/jpe?g|heic|heif/i.test(file.type||file.name)||data.length>maxLength)){
+     // Safari may return PNG for WebP. Flatten transparency only when JPEG is needed.
+     ctx.globalCompositeOperation='destination-over'
+     ctx.fillStyle='#fff'
+     ctx.fillRect(0,0,canvas.width,canvas.height)
+     data=canvas.toDataURL('image/jpeg',quality)
+    }
     if(/^data:image\/(webp|png|jpeg);base64,/.test(data)&&data.length<=maxLength)return data
    }
   }

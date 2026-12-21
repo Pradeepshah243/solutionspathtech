@@ -119,3 +119,14 @@ dialog .billrows span,dialog .billrows b,.books strong,.books small{overflow-wra
 .night .profileIcons a{color:#c5d6ff}
 .leaderActions .profileIcons{flex-basis:100%;margin:0}
 .leaderActions:has(.profileIcons){gap:12px}
+.contactMail{display:block;width:fit-content;max-width:100%;overflow-wrap:anywhere}
+footer .bar>div{min-width:0;max-width:100%}
+footer .bar{flex-wrap:wrap}
+footer .contactMail{padding:3px 0}
+#body .contactMail{color:var(--b);text-decoration:underline}
+@media(max-width:800px){
+ .hero .art,.hero .art img{mix-blend-mode:normal;mask-image:none}
+ .hero .art{background:none}
+ footer .contactMail{padding:7px 0}
+}
+@media(hover:none){.btn:hover{transform:none}}

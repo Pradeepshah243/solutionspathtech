@@ -235,7 +235,7 @@ test('CMS compresses large encoded images before rejecting a small source',async
  let attempts=0,closed=false
  t.after(()=>{delete global.document;delete global.createImageBitmap})
  global.createImageBitmap=async()=>({width:3000,height:2000,close(){closed=true}})
- global.document={createElement:()=>({getContext:()=>({drawImage(){}}),toDataURL(){attempts++;return 'data:image/webp;base64,'+(this.width>1100?'a'.repeat(1500000):'abcd')}})}
+ global.document={createElement:()=>({getContext:()=>({drawImage(){},fillRect(){}}),toDataURL(){attempts++;return 'data:image/webp;base64,'+(this.width>1100?'a'.repeat(1500000):'abcd')}})}
  assert.equal(await preparePhoto({size:1000000},1400),'data:image/webp;base64,abcd')
  assert.equal(attempts,4)
  assert.equal(closed,true)
@@ -260,10 +260,11 @@ test('JPEG fallback for browsers that encode WebP as PNG',async t=>{
  t.after(()=>{delete global.document;delete global.createImageBitmap})
  global.createImageBitmap=async()=>({width:4032,height:3024,close(){}})
  let canvas
- global.document={createElement:()=>canvas={getContext:()=>({drawImage(){}}),toDataURL(format){return format==='image/webp'?'data:image/png;base64,'+'A'.repeat(1600000):'data:image/jpeg;base64,abcd'}}}
+ global.document={createElement:()=>canvas={getContext:()=>({drawImage(){},fillRect(){}}),toDataURL(format){return format==='image/webp'?'data:image/png;base64,'+'A'.repeat(1600000):'data:image/jpeg;base64,abcd'}}}
  assert.equal(await preparePhoto({type:'image/jpeg',size:1000000},900,360000),'data:image/jpeg;base64,abcd')
  assert.equal(canvas.width,900)
  assert.equal(canvas.height,675)
+ assert.equal(await preparePhoto({type:'image/png',size:2000000},900,360000),'data:image/jpeg;base64,abcd')
 })
 test('Admin history orders recorded events by Nepal calendar date',async()=>{
  const {activity}=await import('./web/overview.js')
@@ -336,4 +337,12 @@ test('Support notification replies go to support and exclude message contents',a
  await notify({row,before:{},staff:true,key:'fixture',lookup:async()=>({id:'user',email:'person@example.org',email_confirmed_at:true}),send:async(url,opts)=>{mail=JSON.parse(opts.body);return Response.json({})}})
  assert.equal(mail.reply_to,'support@solutionspathtechnology.com.np')
  assert.doesNotMatch(mail.text,/confidential/)
+})
+test('Existing site email migrates for website and PDF without changing custom addresses',()=>{
+ const site=structuredClone(data)
+ site.Contact.Email='SolutionsPathTechnology@gmail.com '
+ assert.equal(normalize(site,data).Contact.Email,'info@solutionspathtechnology.com.np')
+ assert.equal(data.Contact.Email,site.Contact.Email)
+ site.Contact.Email='custom@example.org'
+ assert.equal(normalize(site,data).Contact.Email,'custom@example.org')
 })

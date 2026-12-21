@@ -12,6 +12,7 @@ export function normalize(site,defaults){
   if(/^Pradeep (Kumar )?Raut$/i.test(p.Name.trim())&&/\bfounder\b/i.test(p.Role))p.Website??='https://rautpradeep.com.np/'
  }
  site.Studio??=structuredClone(defaults.Studio)
+ if(site.Contact.Email?.trim().toLowerCase()==='solutionspathtechnology@gmail.com')site.Contact.Email='info@solutionspathtechnology.com.np'
  site.Contact.WhatsApp??=''
  for(const item of site.Media.Items)for(const k of ['Followers','Reach','Views','Period','Audience'])item[k]??=''
  for(const v of site.Services.Items)v.Deliverables??=defaults.Services.Items.find(s=>s.Name===v.Name)?.Deliverables||''

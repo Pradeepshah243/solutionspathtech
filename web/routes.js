@@ -8,11 +8,17 @@ const access=document.body.dataset.access
 const firstRequests=access&&['inbox','client'].includes(document.body.dataset.page)
  ? fetch('/api/requests',{cache:'no-store',signal:AbortSignal.timeout(20000)}).then(r=>r.ok?r.json():null).catch(()=>null):null
 const session=access?Promise.resolve({signedIn:true,admin:access==='staff'}):fetch('/session',{signal:AbortSignal.timeout(15000)}).then(r=>r.json()).catch(()=>({signedIn:false,admin:false}))
-const [auth,defaults,content]=await Promise.all([
+// Current published records already carry their photos and section data.
+// Fetch the full fallback only for the editor, legacy content or a failed read.
+const readDefaults=()=>fetch('/defaults.json',{signal:AbortSignal.timeout(12000)}).then(r=>r.json()).catch(()=>null)
+const [auth,initialDefaults,content]=await Promise.all([
  home?{signedIn:false,admin:false}:session,
- fetch('/defaults.json',{signal:AbortSignal.timeout(12000)}).then(r=>r.json()).catch(()=>null),
+ home?null:readDefaults(),
  window.publishedContent||fetch('/content.json',{credentials:isEditor?'same-origin':'omit',signal:AbortSignal.timeout(isEditor?20000:7000)}).catch(()=>null)
 ])
+const published=home&&content?.ok?await content.json().catch(()=>null):null
+const complete=published?.Studio && published.Company?.People?.every(p=>'Introduction' in p) && published.Services?.Items?.every(s=>'Deliverables' in s)
+const defaults=home?(complete?published:await readDefaults()):initialDefaults
 if(!defaults){
  const area=document.querySelector('.loading')
  if(area)area.textContent='Unable to load the workspace. Check your connection.'
@@ -26,7 +32,7 @@ window.signOut=async()=>{
  localStorage.removeItem('spPrevious')
  location.replace('/login.html')
 }
-addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+if(!home)addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 const $=s=>document.getElementById(s),nav=$('nav'),modal=$('modal'),panel=$('body'),desk=$('desk')
 document.addEventListener('click',e=>{if(!e.target.closest('#menu'))nav?.classList.remove('show')})
 const paths=['M8 7L2 12L8 17M16 7L22 12L16 17M14 3L10 21','M12 2Q13 11 22 12Q13 13 12 22Q11 13 2 12Q11 11 12 2ZM20 2V6M18 4H22','M3 10H7L20 4V19L7 14H3ZM7 14L9 21H6L4 14M7 10V14','M1 9L12 4L23 9L12 14ZM5 11V17Q12 22 19 17V11M23 9V16']
@@ -38,7 +44,7 @@ try{
  const resp=content
  if(!resp.ok)throw Error('Cannot load saved content')
  rev=resp.headers.get('x-revision')
- site=await resp.json()||structuredClone(defaults)
+ site=(home?published:await resp.json())||structuredClone(defaults)
  if(preview)site=JSON.parse(sessionStorage.getItem('spPreview'))||site
 }catch(e){if(isEditor)throw e;site=structuredClone(defaults);rev=null}
 normalize(site,defaults)
@@ -62,7 +68,12 @@ if(!document.body.dataset.page)document.title=B['Page title']
 const meta=document.querySelector('meta[name=description]')||document.createElement('meta');meta.name='description';meta.content=B['Meta description'];document.head.append(meta)
 document.querySelector('.brand').innerHTML=`<img src="${img(B.Logo)||'/SP.svg'}" alt=""><span>${safe(B.Name)}<small>${safe(B.Subheading)}</small></span>`
 document.querySelector('header .btn').innerHTML=safe(B['Talk button'])+' <i>↗</i>'
-document.querySelector('footer .bar>div').innerHTML=`<b>${safe(C.Company)}</b><br>${safe(C.Address)}<br><a href="tel:${safe(C.Phone)}">${safe(C.Phone)}</a><br><a href="mailto:${safe(C.Email)}">${safe(C.Email)}</a><br>${visible(C.Links).map(a=>ext(a.URL,a.Name)).join(' · ')}`
+const mailbox=type=>type==='Support'?'support@solutionspathtechnology.com.np':type==='Careers'?'careers@solutionspathtechnology.com.np':C.Email
+function mailLink(type){
+ const address=safe(mailbox(type))
+ return '<a class="contactMail" href="mailto:'+address+'">'+address+'</a>'
+}
+document.querySelector('footer .bar>div').innerHTML=`<b>${safe(C.Company)}</b><br>${safe(C.Address)}<br><a href="tel:${safe(C.Phone)}">${safe(C.Phone)}</a><br>${mailLink('Projects')}${mailLink('Support')}${mailLink('Careers')}${visible(C.Links).map(a=>ext(a.URL,a.Name)).join(' · ')}`
 document.querySelector('footer small').textContent=C.Copyright
 function filter(i){if(i>2||!$('filters'))return;$('filters').innerHTML=tabs.map((n,j)=>`<button class="${i===j?'on':''}" onclick="filter(${j})">${safe(n)}</button>`).join('')
 $('offer').innerHTML=list[i].map((a,j)=>`<article class="tile">${image(a.Image)||icon(i)}<h3>${safe(a.Name)}</h3><p>${safe(a.Description)}</p><button class="link" onclick="detail(${i},${j})">Explore service ↗</button></article>`).join('')||'<p>Contact us for details.</p>'}
@@ -83,7 +94,7 @@ function studio(){return `<section class="wrap" id="insights"><div class="label"
 function detail(i,j){const a=list[i][j];show(a.Name,`${image(a.Image)}<p>${safe(a.Description)}</p><h3>Scope</h3><p>${safe(a.Deliverables||'Tailored to your brief.')}</p><button class="btn" id="discuss">Discuss this service ↗</button>`);$('discuss').onclick=()=>a.Booking&&M.Visible?ads():ask(a.Name)}
 function person(i){const v=people[i];show(v.Name,image(v.Image,'bio')+'<h3>'+safe(v.Role)+'</h3><p>'+safe(v.Introduction)+'</p>'+profileIcons(v,safe)+' <button class="link" onclick="ask()">Contact the team ↗</button>')}
 function article(i){show(art[i].Name,image(art[i].Image)+'<p>'+safe(art[i].Description)+'</p>')}
-function careers(){const jobs=visible(studioData.Openings);show('Careers & internships',jobs.map((v,i)=>`<h3>${safe(v.Name)}</h3><p>${safe(v.Description)}</p><button class="link" data-job="${i}">Express interest ↗</button>`).join('')||'<p>No listings at present.</p>');panel.querySelectorAll('[data-job]').forEach(b=>b.onclick=()=>form('Careers','Career enquiry',select('Interest',jobs.map(j=>j.Name),+b.dataset.job)))}
+function careers(){const jobs=visible(studioData.Openings);show('Careers & internships',jobs.map((v,i)=>`<h3>${safe(v.Name)}</h3><p>${safe(v.Description)}</p><button class="link" data-job="${i}">Express interest ↗</button>`).join('')||'<p>No listings at present.</p>');panel.insertAdjacentHTML('beforeend',mailLink('Careers'));panel.querySelectorAll('[data-job]').forEach(b=>b.onclick=()=>form('Careers','Career enquiry',select('Interest',jobs.map(j=>j.Name),+b.dataset.job)))}
 function guide(){show('How can we help?',`<p>Choose a topic for a quick answer.</p><div class="lines"><button onclick="ask()">Discuss a software project</button>${M.Visible?'<a href="/media.html">Compare media placements ↗</a>':''}${A.Visible?'<a href="#academy" onclick="modal.close()">Find training</a>':''}<button onclick="support()">Request support</button></div>`)}
 function support(){form('Support','Open a support ticket','<label>Subject<input name="Subject" required maxlength="100"></label>')}
 function terms(){show('Terms','<p>Requests are subject to studio review. Approving an estimate records your decision. Payments are handled separately.</p>')}
@@ -194,7 +205,7 @@ window.myProfile=async()=>{
 }
 async function form(type,n,fields){
  if(home)Object.assign(auth,await session)
- if(!auth.signedIn)return show('Sign in to continue','<p>Sign in before submitting a request or sharing an attachment.</p><a class="btn" href="/login.html">Sign in →</a>')
+ if(!auth.signedIn)return show('Sign in to continue','<p>Sign in before submitting a request or sharing an attachment.</p><a class="btn" href="/login.html">Sign in →</a><p>Or email us directly</p>'+mailLink(type))
  show(n,'<p class="notice">Your details and files will be shared with Solutions Path for review.</p><form>'+fields+'<label>Name or business<input name="Name" required maxlength="70" pattern=".*\\S.*"></label><label>Email<input name="Email" required type="email" placeholder="name@example.com"></label><label>Details<textarea name="Details" required maxlength="800"></textarea></label><label>Optional file · 20 MB max<input type="file" id="uploadBrief" accept="image/png,image/jpeg,image/webp,application/pdf,video/mp4,video/quicktime"></label><button class="btn">Submit request ↗</button></form>')
 const requestForm=panel.querySelector('form')
  if(!auth.admin)readProfile().then(p=>{
@@ -209,7 +220,7 @@ const requestForm=panel.querySelector('form')
  if(!['image/png','image/jpeg','image/webp','application/pdf','video/mp4','video/quicktime'].includes(f.type)||f.size>20971520)return alert('Choose a JPG, PNG, WebP, PDF, MP4 or MOV up to 20 MB.')
  }
  const formData=new FormData()
- formData.set('fields',JSON.stringify(fields));formData.set('type',type)
+ formData.set('fields',JSON.stringify(fields));formData.set('type',type==='Projects'&&fields.Interest==='Support'?'Support':type)
  if(f)formData.set('attachment',f)
  const created=await write(api,{method:'POST',body:formData})
  if(!created)return
