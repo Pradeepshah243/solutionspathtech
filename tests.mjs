@@ -219,3 +219,130 @@ test('History survives subsequent edits and cannot be set by a client',()=>{
  assert.deepEqual(b,a)
  assert.equal(ledger(pay(a,'3276')).state,'Paid')
 })
+
+test('Invoice CSV protects formula-like names and preserves adjusted balances',async()=>{
+ const vm=await import('node:vm')
+ const src=(await import('node:fs')).readFileSync('web/routes.js','utf8')
+ const csv=vm.runInNewContext(src.slice(src.indexOf('function invoiceCSV('),src.indexOf('function book('))+'\ninvoiceCSV',{...await import('./web/billing.js'),topic:d=>d.type})
+ const file=csv([{id:'abc',invoiceNo:'SPT-INV-2083-84-0001',type:'Web, mobile',fields:{Name:' =SUM(1,2)'},quote:{state:'Approved',amount:'5000'},payments:[{amount:'1250.25'}],invoiceHistory:[{kind:'return',amount:'100'}]}])
+ assert.ok(file.includes("' =SUM(1,2)"))
+ assert.ok(file.includes('"2083/84"'))
+ assert.ok(file.endsWith('"4900.00","1250.25","3649.75","0.00"'))
+})
+
+test('CMS compresses large encoded images before rejecting a small source',async t=>{
+ const {preparePhoto}=await import('./web/editor.js')
+ let attempts=0,closed=false
+ t.after(()=>{delete global.document;delete global.createImageBitmap})
+ global.createImageBitmap=async()=>({width:3000,height:2000,close(){closed=true}})
+ global.document={createElement:()=>({getContext:()=>({drawImage(){},fillRect(){}}),toDataURL(){attempts++;return 'data:image/webp;base64,'+(this.width>1100?'a'.repeat(1500000):'abcd')}})}
+ assert.equal(await preparePhoto({size:1000000},1400),'data:image/webp;base64,abcd')
+ assert.equal(attempts,4)
+ assert.equal(closed,true)
+})
+
+test('Team profile shows only supplied, valid website and platform links',async()=>{
+ const {profileURL,profileIcons,platforms}=await import('./web/social.js')
+ assert.equal(profileURL('Website','example.org'),'https://example.org/')
+ assert.equal(profileURL('Facebook','https://facebook.com.example.org/page'),'')
+ assert.equal(profileURL('Instagram','https://instagram.com@other.test/abc'),'')
+ assert.equal(profileURL('Website','javascript:alert(1)'),'')
+ assert.equal(profileURL('Website','data:text/html,Hello'),'')
+ assert.equal(profileURL('X','twitter.com/test'),'https://twitter.com/test')
+ assert.equal(profileIcons({Name:'User'},String),'')
+ const icons=profileIcons({Name:'User',Website:'example.org',LinkedIn:'linkedin.com/in/test',GitHub:'https://example.org'},String)
+ assert.equal(icons.match(/<svg/g).length,2)
+ assert.equal(platforms.length,8)
+ assert.match(icons,/noopener noreferrer/)
+})
+test('JPEG fallback for browsers that encode WebP as PNG',async t=>{
+ const {preparePhoto}=await import('./web/editor.js')
+ t.after(()=>{delete global.document;delete global.createImageBitmap})
+ global.createImageBitmap=async()=>({width:4032,height:3024,close(){}})
+ let canvas
+ global.document={createElement:()=>canvas={getContext:()=>({drawImage(){},fillRect(){}}),toDataURL(format){return format==='image/webp'?'data:image/png;base64,'+'A'.repeat(1600000):'data:image/jpeg;base64,abcd'}}}
+ assert.equal(await preparePhoto({type:'image/jpeg',size:1000000},900,360000),'data:image/jpeg;base64,abcd')
+ assert.equal(canvas.width,900)
+ assert.equal(canvas.height,675)
+ assert.equal(await preparePhoto({type:'image/png',size:2000000},900,360000),'data:image/jpeg;base64,abcd')
+})
+test('Admin history orders recorded events by Nepal calendar date',async()=>{
+ const {activity}=await import('./web/overview.js')
+ const events=activity([{created:'2026-12-18T20:00:00Z',payments:[{date:'2026-12-20',amount:'100'}],invoiceHistory:[{kind:'return',date:'2026-12-21',amount:'50'}]}])
+ assert.deepEqual(events.map(e=>e.date),['2026-12-21','2026-12-20','2026-12-19'])
+})
+
+import {notify,noticeFor} from './supabase/functions/sp-portal/notifications.js'
+test('Route studio emails by category and never include private fields',async()=>{
+ for(const [type,mailbox] of Object.entries({Support:'support',Careers:'careers',Advertising:'info',Academy:'info',Projects:'info'})){
+  let calls=0
+  const row={id:'request',revision:1,payload:{type,fields:{Email:'spoof@example.com',Details:'private-note'}}}
+  await notify({row,key:'fixture',send:async(url,opts)=>{
+   calls++
+   assert.deepEqual(JSON.parse(opts.body).to,[mailbox+'@solutionspathtechnology.com.np'])
+   assert.doesNotMatch(opts.body,/spoof|private-note/)
+   assert.equal(opts.headers['Idempotency-Key'],'sp-request-1-studio')
+   return Response.json({})
+  }})
+  assert.equal(calls,1)
+ }
+})
+test('Only the confirmed owner receives a studio update',async()=>{
+ const before={type:'Projects',status:'New'},row={id:'ref',owner_id:'a',revision:2,payload:{...before,status:'In progress',fields:{Email:'other@example.org'}}}
+ const out=[]
+ for(const user of [{id:'b',email_confirmed_at:true},{id:'a'},{id:'a',email_confirmed_at:true}]){
+  await notify({row,before,staff:true,key:'fixture',lookup:async()=>({...user,email:'owner@example.org'}),send:async(url,opts)=>{out.push(JSON.parse(opts.body));return Response.json({})}})
+ }
+ assert.equal(out.length,1)
+ assert.deepEqual(out[0].to,['owner@example.org'])
+ assert.match(out[0].text,/client.html\?request=ref/)
+})
+test('Billing events are summarized, with no mail for unchanged records',()=>{
+ assert.equal(noticeFor({},{}),'')
+ assert.equal(noticeFor({},{quote:{state:'Approved'}}),'Quotation approved')
+ assert.equal(noticeFor({},{payments:[{}]}),'Payment recorded')
+ assert.equal(noticeFor({},{invoiceHistory:[{}]}),'Invoice updated')
+ assert.equal(noticeFor({},{notes:[{}]}),'New message in your workspace')
+})
+
+import {normalize,reconcile} from './web/content.js'
+test('Founder website appears on legacy records and respects removal',()=>{
+ const site=structuredClone(data),p=site.Company.People[0]
+ delete p.Website
+ normalize(site,data)
+ assert.equal(p.Website,'https://rautpradeep.com.np/')
+ p.Website=''
+ normalize(site,data)
+ assert.equal(p.Website,'')
+ assert.ok(!site.Company.People[1].Website)
+})
+test('Concurrent CMS edits keep remote content and local edits in separate sections',()=>{
+ const base={Home:{Headline:'A'},Company:{People:[]}}
+ const local={...base,Company:{People:[{Name:'A'}]}}
+ const remote={...base,Home:{Headline:'B'}}
+ const {draft,conflicts}=reconcile(base,local,remote)
+ assert.deepEqual(conflicts,[])
+ assert.deepEqual(draft,{Home:remote.Home,Company:local.Company})
+ draft.Home.Headline='C'
+ assert.equal(remote.Home.Headline,'B')
+})
+test('Simultaneous team list changes require a choice, identical saves do not',()=>{
+ const base={Company:{People:[]}},local={Company:{People:['A']}},remote={Company:{People:['B']}}
+ assert.deepEqual(reconcile(base,local,remote).conflicts,['Company'])
+ assert.deepEqual(reconcile(base,local,local).conflicts,[])
+})
+test('Support notification replies go to support and exclude message contents',async()=>{
+ const row={id:'id',owner_id:'user',revision:3,payload:{type:'Support',notes:[{body:'confidential'}]}}
+ let mail
+ await notify({row,before:{},staff:true,key:'fixture',lookup:async()=>({id:'user',email:'person@example.org',email_confirmed_at:true}),send:async(url,opts)=>{mail=JSON.parse(opts.body);return Response.json({})}})
+ assert.equal(mail.reply_to,'support@solutionspathtechnology.com.np')
+ assert.doesNotMatch(mail.text,/confidential/)
+})
+test('Existing site email migrates for website and PDF without changing custom addresses',()=>{
+ const site=structuredClone(data)
+ site.Contact.Email='SolutionsPathTechnology@gmail.com '
+ assert.equal(normalize(site,data).Contact.Email,'info@solutionspathtechnology.com.np')
+ assert.equal(data.Contact.Email,site.Contact.Email)
+ site.Contact.Email='custom@example.org'
+ assert.equal(normalize(site,data).Contact.Email,'custom@example.org')
+})

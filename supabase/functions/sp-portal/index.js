@@ -1,3 +1,4 @@
+import {scheduleNotice} from './notifications.js'
 import {isDeepStrictEqual} from 'node:util'
 import {Buffer} from 'node:buffer'
 import {check,published,amend} from './policy.mjs'
@@ -9,6 +10,7 @@ async function remote(path,method='GET',body,headers={}){
  return r
 }
 const db=async(...args)=>(await remote(...args)).json()
+const lookupOwner=id=>db('/auth/v1/admin/users/'+encodeURIComponent(id))
 const unpack=({payload,id,created,revision})=>({...payload,id,created,revision})
 const storage='/storage/v1/object/sp-briefs/'
 const requests='/rest/v1/sp_requests'
@@ -102,6 +104,7 @@ export async function handle(req){
     await remote(storage+file_key,'POST',Buffer.from(await f.arrayBuffer()),{'Content-Type':f.type})
    }
    const [row]=await db(requests,'POST',{id:key,owner_id:uid,file_key,payload:{type,status:'New',fields}})
+   scheduleNotice(null,row,staff,lookupOwner)
    return send(unpack(row),201)
   }
   check(id,405)
@@ -121,7 +124,9 @@ export async function handle(req){
   check(method==='PUT',405)
   const payload=amend(row,JSON.parse(await limited(req)),uid,staff)
   const [saved]=await db(lock,'PATCH',{payload,revision:row.revision+1})
-  check(saved,409);return send(view(saved))
+  check(saved,409)
+  scheduleNotice(row.payload,saved,staff,lookupOwner)
+  return send(view(saved))
  }catch(e){return send({error:'Request failed'},e.status|| (e instanceof SyntaxError?400:500))}
 }
 

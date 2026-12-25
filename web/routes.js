@@ -1,22 +1,38 @@
+import {normalize} from './content.js'
+import {profileIcons} from './social.js'
 import {price,ledger,docNo,today,matchInvoice,invoiceSummary,cents,canTrash,fiscalYear} from './billing.js'
-if(/^#(access_token=|error=)/.test(location.hash))history.replaceState(null,"",location.pathname)
+if(new URLSearchParams(location.hash.slice(1)).get('type')!=='recovery'&&/^#(access_token=|error=)/.test(location.hash))history.replaceState(null,"",location.pathname)
 const isEditor=document.body.dataset.page==='admin'&&location.hash==='#cms'
 const home=!document.body.dataset.page && location.search!=='?draft'
-const session=isEditor?Promise.resolve({signedIn:true,admin:true}):fetch('/session',{signal:AbortSignal.timeout(15000)}).then(r=>r.json()).catch(()=>({signedIn:false,admin:false}))
-const [auth,defaults,content]=await Promise.all([
+const access=document.body.dataset.access
+const firstRequests=access&&['inbox','client'].includes(document.body.dataset.page)
+ ? fetch('/api/requests',{cache:'no-store',signal:AbortSignal.timeout(20000)}).then(r=>r.ok?r.json():null).catch(()=>null):null
+const session=access?Promise.resolve({signedIn:true,admin:access==='staff'}):fetch('/session',{signal:AbortSignal.timeout(15000)}).then(r=>r.json()).catch(()=>({signedIn:false,admin:false}))
+// Current published records already carry their photos and section data.
+// Fetch the full fallback only for the editor, legacy content or a failed read.
+const readDefaults=()=>fetch('/defaults.json',{signal:AbortSignal.timeout(12000)}).then(r=>r.json()).catch(()=>null)
+const [auth,initialDefaults,content]=await Promise.all([
  home?{signedIn:false,admin:false}:session,
- fetch('/defaults.json').then(r=>r.json()),
- fetch('/content.json',home?{credentials:'omit',signal:AbortSignal.timeout(7000)}:{}).catch(()=>null)
+ home?null:readDefaults(),
+ window.publishedContent||fetch('/content.json',{credentials:isEditor?'same-origin':'omit',signal:AbortSignal.timeout(isEditor?20000:7000)}).catch(()=>null)
 ])
+const published=home&&content?.ok?await content.json().catch(()=>null):null
+const complete=published?.Studio && published.Company?.People?.every(p=>'Introduction' in p) && published.Services?.Items?.every(s=>'Deliverables' in s)
+const defaults=home?(complete?published:await readDefaults()):initialDefaults
+if(!defaults){
+ const area=document.querySelector('.loading')
+ if(area)area.textContent='Unable to load the workspace. Check your connection.'
+ throw Error('Site settings unavailable')
+}
 window.signOut=async()=>{
  if(!confirm('Sign out and discard any unsaved changes?'))return
- await fetch('/session',{method:'DELETE'})
+ if(!(await fetch('/session',{method:'DELETE'}).catch(()=>null))?.ok)return alert('Could not sign out. Please retry.')
  window.onbeforeunload=null
  sessionStorage.removeItem('spPreview')
  localStorage.removeItem('spPrevious')
  location.replace('/login.html')
 }
-addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+if(!home)addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 const $=s=>document.getElementById(s),nav=$('nav'),modal=$('modal'),panel=$('body'),desk=$('desk')
 document.addEventListener('click',e=>{if(!e.target.closest('#menu'))nav?.classList.remove('show')})
 const paths=['M8 7L2 12L8 17M16 7L22 12L16 17M14 3L10 21','M12 2Q13 11 22 12Q13 13 12 22Q11 13 2 12Q11 11 12 2ZM20 2V6M18 4H22','M3 10H7L20 4V19L7 14H3ZM7 14L9 21H6L4 14M7 10V14','M1 9L12 4L23 9L12 14ZM5 11V17Q12 22 19 17V11M23 9V16']
@@ -28,26 +44,16 @@ try{
  const resp=content
  if(!resp.ok)throw Error('Cannot load saved content')
  rev=resp.headers.get('x-revision')
- site=await resp.json()||structuredClone(defaults)
+ site=(home?published:await resp.json())||structuredClone(defaults)
  if(preview)site=JSON.parse(sessionStorage.getItem('spPreview'))||site
 }catch(e){if(isEditor)throw e;site=structuredClone(defaults);rev=null}
-const company=site.Company
-if(company['Team heading']==='Meet the team' && company.People.every(p=>!('Introduction' in p)))company['Team heading']='Our Leadership'
-for(const p of company.People){
- const original=defaults.Company.People.find(v=>v.Name===p.Name)
- if(!('Introduction' in p)){
-  p.Visible=!!original?.Visible && p.Visible!==false
-  p.Introduction=original?.Introduction||''
- }
- p.LinkedIn??=''
-}
-site.Studio??=structuredClone(defaults.Studio);site.Contact.WhatsApp??='';for(let item of site.Media.Items)for(let k of ['Followers','Reach','Views','Period','Audience'])item[k]??='';for(let v of site.Services.Items)v.Deliverables??=defaults.Services.Items.find(s=>s.Name===v.Name)?.Deliverables||'';
+normalize(site,defaults)
 if(isEditor){
  await import('/editor.js').then(m=>m.editor(site,defaults,rev,safe))
 }else{
 const {Home:H,Brand:B,Contact:C,Services:S,Products:P,Company:Co,Media:M,Academy:A,Layout:L}=site
 const img=s=>/^data:image\/(png|jpeg|webp);base64,/.test(s)?safe(s):''
-const image=(v,c='cover')=>img(v)?`<img class="${c}" src="${img(v)}" alt="">`:''
+const image=(v,c='cover')=>{const src=img(v);return src?`<img loading="lazy" decoding="async" class="${c}" src="${src}" alt="">`:''}
 const href=v=>/^https?:\/\//i.test(v)?safe(v):'#'
 const ext=(u,t)=>`<a href="${href(u)}" target="_blank" rel="noopener">${safe(t)} ↗</a>`
 const visible=list=>list.filter(i=>i.Visible)
@@ -56,20 +62,22 @@ const pubs=visible(M.Items),channels=pubs.map(a=>a.Name),packages=visible(M.Pack
 if(channels.length>1)channels.push(channels.length===2?'Both pages':'All pages')
 const training=Object.fromEntries(visible(A.Courses).map(a=>[a.Name,a.Description]))
 const order=L.Sections.map(x=>x.Name).filter(k=>site[k].Visible)
-nav.innerHTML=['Home',...order].map(k=>`<a href="/#${k.toLowerCase()}">${safe(site[k].Navigation)}</a>`).join('')
+nav.innerHTML=['Home',...order].map(k=>`<a href="${document.body.dataset.page?'/':''}#${k.toLowerCase()}">${safe(site[k].Navigation)}</a>`).join('')
 document.body.style.setProperty('--b',B.Accent)
 if(!document.body.dataset.page)document.title=B['Page title']
-const meta=document.createElement('meta');meta.name='description';meta.content=B['Meta description'];document.head.append(meta)
+const meta=document.querySelector('meta[name=description]')||document.createElement('meta');meta.name='description';meta.content=B['Meta description'];document.head.append(meta)
 document.querySelector('.brand').innerHTML=`<img src="${img(B.Logo)||'/SP.svg'}" alt=""><span>${safe(B.Name)}<small>${safe(B.Subheading)}</small></span>`
 document.querySelector('header .btn').innerHTML=safe(B['Talk button'])+' <i>↗</i>'
-document.querySelector('footer .bar>div').innerHTML=`<b>${safe(C.Company)}</b><br>${safe(C.Address)}<br><a href="tel:${safe(C.Phone)}">${safe(C.Phone)}</a><br><a href="mailto:${safe(C.Email)}">${safe(C.Email)}</a><br>${visible(C.Links).map(a=>ext(a.URL,a.Name)).join(' · ')}`
+const mailbox=type=>type==='Support'?'support@solutionspathtechnology.com.np':type==='Careers'?'careers@solutionspathtechnology.com.np':C.Email
+function mailLink(type){
+ const address=safe(mailbox(type))
+ return '<a class="contactMail" href="mailto:'+address+'">'+address+'</a>'
+}
+document.querySelector('footer .bar>div').innerHTML=`<b>${safe(C.Company)}</b><br>${safe(C.Address)}<br><a href="tel:${safe(C.Phone)}">${safe(C.Phone)}</a><br>${mailLink('Projects')}${mailLink('Support')}${mailLink('Careers')}${visible(C.Links).map(a=>ext(a.URL,a.Name)).join(' · ')}`
 document.querySelector('footer small').textContent=C.Copyright
 function filter(i){if(i>2||!$('filters'))return;$('filters').innerHTML=tabs.map((n,j)=>`<button class="${i===j?'on':''}" onclick="filter(${j})">${safe(n)}</button>`).join('')
 $('offer').innerHTML=list[i].map((a,j)=>`<article class="tile">${image(a.Image)||icon(i)}<h3>${safe(a.Name)}</h3><p>${safe(a.Description)}</p><button class="link" onclick="detail(${i},${j})">Explore service ↗</button></article>`).join('')||'<p>Contact us for details.</p>'}
 const studioData=site.Studio,art=visible(studioData.Articles),people=visible(Co.People)
-function linkedin(p){
- return /^https:\/\/(?:www\.)?linkedin\.com\/in\/[^/?#]+/i.test(p.LinkedIn.trim())?ext(p.LinkedIn.trim(),'LinkedIn'):''
-}
 function teamSection(){
  const intro=`<div class="teamIntro"><div><div class="label">${safe(Co.Label)}</div><h2>${safe(people.length?Co['Team heading']:Co.Heading)}</h2></div>
  <div>${people.length?`<b>${safe(Co.Heading.replaceAll('\n',' '))}</b>`:''}<p>${safe(Co.Description)}</p></div></div>`
@@ -80,14 +88,14 @@ function teamSection(){
  <button class="headshot" aria-label="View profile for ${safe(p.Name)}" onclick="person(${i})">${image(p.Image,'leaderPhoto')||safe(p.Name.slice(0,1))}</button>
  <div><h3>${safe(p.Name)}</h3><strong>${safe(p.Role)}</strong>
  <p>${safe(p.Introduction)}</p>
- <div class="leaderActions"><button class="link" onclick="person(${i})">View profile ↗</button>${linkedin(p)}</div></div></article>`).join('')}</div>`+links
+ <div class="leaderActions"><button class="link" onclick="person(${i})">View profile ↗</button>${profileIcons(p,safe)}</div></div></article>`).join('')}</div>`+links
 }
 function studio(){return `<section class="wrap" id="insights"><div class="label">${safe(studioData.Label)}</div><h2>${safe(studioData.Heading)}</h2><div class="grid">${art.map((a,i)=>`<button class="tile" onclick="article(${i})">${image(a.Image)}<h3>${safe(a.Name)}</h3><span class="link">Read article ↗</span></button>`).join('')}</div>${visible(studioData.Reviews).map(a=>`<blockquote>${image(a.Image,'avatar')} “${safe(a.Description)}”<small>${safe(a.Name)} · ${safe(a.Role)}</small></blockquote>`).join('')}</section>`}
 function detail(i,j){const a=list[i][j];show(a.Name,`${image(a.Image)}<p>${safe(a.Description)}</p><h3>Scope</h3><p>${safe(a.Deliverables||'Tailored to your brief.')}</p><button class="btn" id="discuss">Discuss this service ↗</button>`);$('discuss').onclick=()=>a.Booking&&M.Visible?ads():ask(a.Name)}
-function person(i){const v=people[i];show(v.Name,image(v.Image,'bio')+'<h3>'+safe(v.Role)+'</h3><p>'+safe(v.Introduction)+'</p>'+linkedin(v)+' <button class="link" onclick="ask()">Contact the team ↗</button>')}
+function person(i){const v=people[i];show(v.Name,image(v.Image,'bio')+'<h3>'+safe(v.Role)+'</h3><p>'+safe(v.Introduction)+'</p>'+profileIcons(v,safe)+' <button class="link" onclick="ask()">Contact the team ↗</button>')}
 function article(i){show(art[i].Name,image(art[i].Image)+'<p>'+safe(art[i].Description)+'</p>')}
-function careers(){const jobs=visible(studioData.Openings);show('Careers & internships',jobs.map((v,i)=>`<h3>${safe(v.Name)}</h3><p>${safe(v.Description)}</p><button class="link" data-job="${i}">Express interest ↗</button>`).join('')||'<p>No listings at present.</p>');panel.querySelectorAll('[data-job]').forEach(b=>b.onclick=()=>form('Careers','Career enquiry',select('Interest',jobs.map(j=>j.Name),+b.dataset.job)))}
-function guide(){show('How can we help?',`<p>Choose a topic for a quick answer.</p><div class="lines"><button onclick="ask()">Discuss a software project</button>${M.Visible?'<a href="/media.html">Compare media placements ↗</a>':''}${A.Visible?'<a href="/#academy" onclick="modal.close()">Find training</a>':''}<button onclick="support()">Request support</button></div>`)}
+function careers(){const jobs=visible(studioData.Openings);show('Careers & internships',jobs.map((v,i)=>`<h3>${safe(v.Name)}</h3><p>${safe(v.Description)}</p><button class="link" data-job="${i}">Express interest ↗</button>`).join('')||'<p>No listings at present.</p>');panel.insertAdjacentHTML('beforeend',mailLink('Careers'));panel.querySelectorAll('[data-job]').forEach(b=>b.onclick=()=>form('Careers','Career enquiry',select('Interest',jobs.map(j=>j.Name),+b.dataset.job)))}
+function guide(){show('How can we help?',`<p>Choose a topic for a quick answer.</p><div class="lines"><button onclick="ask()">Discuss a software project</button>${M.Visible?'<a href="/media.html">Compare media placements ↗</a>':''}${A.Visible?'<a href="#academy" onclick="modal.close()">Find training</a>':''}<button onclick="support()">Request support</button></div>`)}
 function support(){form('Support','Open a support ticket','<label>Subject<input name="Subject" required maxlength="100"></label>')}
 function terms(){show('Terms','<p>Requests are subject to studio review. Approving an estimate records your decision. Payments are handled separately.</p>')}
 function night(){document.body.classList.toggle('night');try{localStorage.setItem('spTheme',document.body.classList.contains('night')?'night':'day')}catch{}}
@@ -104,8 +112,15 @@ function section(k){
  return `<section id="${k.toLowerCase()}" class="${style}"><div class="wrap">${inner}</div></section>`
 }
 if(!document.body.dataset.page){
-$('publicSite').innerHTML=`<section id="home" class="hero"><div class="wrap"><div class="intro"><div class="label">${safe(H.Label)}</div><h1>${safe(H.Headline)}<br><em>${safe(H.Highlight)}</em></h1><p>${safe(H.Description)}</p><div class="actions"><button class="btn" onclick="ask()">${safe(H['Primary button'])} ↗</button>${S.Visible?'<a class="btn alt" href="#services">'+safe(H['Secondary button'])+' ↓</a>':''}</div></div><div class="art"><img src="${img(H.Image)||'/path.webp'}" alt=""></div></div></section>`+
-(H.Shortcuts?'<div class="strip"><div class="wrap grid">'+L.Shortcuts.map((v,i)=>{const k=['Services','Services','Media','Academy'][i];return site[k].Visible?`<a href="#${k.toLowerCase()}" onclick="filter(${i})">${icon(i)}<span>${safe(v.Name)}<small>${safe(v.Subtitle)}</small></span></a>`:''}).join('')+'</div></div>':'')+order.map(section).join('')
+// Keep the first paint and its decoded image while published content arrives.
+$('pendingSections')?.remove()
+const hero=$('home')
+hero.querySelector('.label').textContent=H.Label
+hero.querySelector('h1').innerHTML=`${safe(H.Headline)}<br><em>${safe(H.Highlight)}</em>`
+hero.querySelector('p').textContent=H.Description
+hero.querySelector('.actions').innerHTML=`<button class="btn" onclick="ask()">${safe(H['Primary button'])} ↗</button>${S.Visible?'<a class="btn alt" href="#services">'+safe(H['Secondary button'])+' ↓</a>':''}`
+if(img(H.Image))hero.querySelector('.art img').src=H.Image
+hero.insertAdjacentHTML('afterend',(H.Shortcuts?'<div class="strip"><div class="wrap grid">'+L.Shortcuts.map((v,i)=>{const k=['Services','Services','Media','Academy'][i];return site[k].Visible?`<a href="#${k.toLowerCase()}" onclick="filter(${i})">${icon(i)}<span>${safe(v.Name)}<small>${safe(v.Subtitle)}</small></span></a>`:''}).join('')+'</div></div>':'')+order.map(section).join(''))
 filter(0)
 if(site.Studio.Visible)$('publicSite').insertAdjacentHTML('beforeend',studio())
 if(B['Maintenance mode']){nav.innerHTML='';$('publicSite').innerHTML='<section class="wrap"><h2>'+safe(B['Maintenance message'])+'</h2></section>'}
@@ -125,12 +140,12 @@ async function call(url,options={}){
  if(!r.ok)throw Error(r.status===409?'This request changed elsewhere. Refresh before editing again.':r.status===413?'File or request too large.':r.status===401?'Sign in again before continuing.':r.status===400?'Check the request fields.':'Could not sync. Check your connection and retry.')
  return r
 }
-async function sync(){
+async function sync(initial=null){
  if(!auth.signedIn||writing||modal.open)return
  const state=$('syncState')
  if(state)state.textContent='Refreshing…'
  try{
-  const next=await (await call(api)).json()
+  const next=(await initial)??await (await call(api)).json()
   if(!auth.signedIn||writing||modal.open)return
   data=next;syncState='Synced · '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
  }catch(err){syncState='Refresh failed · Data may be unavailable'}
@@ -163,17 +178,49 @@ function campaignReport(d){
 }
 
 
+async function readProfile(){
+ return (await call('/api/profile',{cache:'no-store',signal:AbortSignal.timeout(12000)})).json()
+}
+window.myProfile=async()=>{
+ show('My profile','<p id="profileWait">Loading your contact details…</p>')
+ const target=$('profileWait')
+ try{
+  const info=await readProfile()
+  if(!target.isConnected||!modal.open)return
+  show('My profile','<p>'+safe(info.email)+'</p><form id="account"><label>Full name<input name="fullName" autocomplete="name" maxlength="70" required></label><label>Business (optional)<input name="business" autocomplete="organization" maxlength="70"></label><p>New requests will use these contact details. Existing invoices stay unchanged.</p><button class="btn">Save profile</button><p role="status" id="profileResult"></p></form>')
+  const f=$('account'),feedback=$('profileResult'),save=f.querySelector('button')
+  f.elements.fullName.value=info.name;f.elements.business.value=info.business
+  f.onsubmit=async e=>{
+   e.preventDefault()
+   const name=f.elements.fullName.value.trim(),business=f.elements.business.value.trim()
+   if(!name){feedback.textContent='Enter your name.';return}
+   save.disabled=true
+   try{
+    await call('/api/profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,business})})
+    feedback.textContent='Profile saved.'
+   }catch(err){feedback.textContent=err.message}
+   finally{save.disabled=false}
+  }
+ }catch{target.textContent='Could not load profile. Check your connection or sign in again.'}
+}
 async function form(type,n,fields){
  if(home)Object.assign(auth,await session)
- if(!auth.signedIn)return show('Sign in to continue','<p>Sign in before submitting a request or sharing an attachment.</p><a class="btn" href="/login.html">Sign in →</a>')
+ if(!auth.signedIn)return show('Sign in to continue','<p>Sign in before submitting a request or sharing an attachment.</p><a class="btn" href="/login.html">Sign in →</a><p>Or email us directly</p>'+mailLink(type))
  show(n,'<p class="notice">Your details and files will be shared with Solutions Path for review.</p><form>'+fields+'<label>Name or business<input name="Name" required maxlength="70" pattern=".*\\S.*"></label><label>Email<input name="Email" required type="email" placeholder="name@example.com"></label><label>Details<textarea name="Details" required maxlength="800"></textarea></label><label>Optional file · 20 MB max<input type="file" id="uploadBrief" accept="image/png,image/jpeg,image/webp,application/pdf,video/mp4,video/quicktime"></label><button class="btn">Submit request ↗</button></form>')
-panel.querySelector('form').onsubmit=async e=>{e.preventDefault()
+const requestForm=panel.querySelector('form')
+ if(!auth.admin)readProfile().then(p=>{
+  if(!requestForm.isConnected)return
+  const {Name,Email}=requestForm.elements
+  if(!Name.value&&!Name.matches(':focus'))Name.value=p.business||p.name
+  if(!Email.value&&!Email.matches(':focus'))Email.value=p.email
+ }).catch(()=>{})
+ requestForm.onsubmit=async e=>{e.preventDefault()
  const f=$('uploadBrief').files[0],fields=Object.fromEntries(new FormData(e.target))
  if(f){
  if(!['image/png','image/jpeg','image/webp','application/pdf','video/mp4','video/quicktime'].includes(f.type)||f.size>20971520)return alert('Choose a JPG, PNG, WebP, PDF, MP4 or MOV up to 20 MB.')
  }
  const formData=new FormData()
- formData.set('fields',JSON.stringify(fields));formData.set('type',type)
+ formData.set('fields',JSON.stringify(fields));formData.set('type',type==='Projects'&&fields.Interest==='Support'?'Support':type)
  if(f)formData.set('attachment',f)
  const created=await write(api,{method:'POST',body:formData})
  if(!created)return
@@ -233,6 +280,17 @@ window.adjustBill=async i=>{
  data[i]=res;modal.close();syncState='Invoice updated';render();ticket(i)
 }
 let bookYear='',bookTrash=false
+function invoiceCSV(records){
+ const quote=v=>{
+  const value=String(v).replace(/[\r\n\t]/g,' ')
+  return '"'+(/^[\s\uFEFF]*[=+@-]/.test(value)?"'":"")+value.replaceAll('"','""')+'"'
+ }
+ const rows=records.map(d=>{
+  const l=ledger(d)
+  return [docNo(d,true),fiscalYear(d),d.fields.Name,topic(d),l.state,...[l.net,l.paid,l.due,l.refundDue].map(n=>(n/100).toFixed(2))]
+ })
+ return [['Invoice','FY','Client','Service','Status','Net NPR','Received NPR','Due NPR','Refund due NPR'],...rows].map(row=>row.map(quote).join(',')).join('\r\n')
+}
 function book(items){
  const years=[...new Set(items.map(fiscalYear))].sort().reverse()
  const folders=[['','All years'],...years.map(y=>[y,'FY '+y]),['trash','Trash']]
@@ -240,7 +298,7 @@ function book(items){
  const selected=bookTrash?'trash':bookYear
  desk.innerHTML=`<div class="wrap books">
  <div class="bar"><a class="link" href="/admin.html">← Dashboard</a><button class="link" onclick="sync()">Refresh ↻</button></div>
- <h2>Invoices</h2><p id="syncState" role="status">${safe(syncState)}</p>
+ <div class="bar"><h2>Invoices</h2><button id="csv" class="link">Export CSV ↓</button></div><p id="syncState" role="status">${safe(syncState)}</p>
  <div class="folders">${folders.map(([y,title],i)=>`<button data-index="${i}" aria-pressed="${selected===y}"><svg viewBox="0 0 36 28" aria-hidden="true"><path d="M1 5Q1 2 4 2H14L18 6H32Q35 6 35 9V23Q35 26 32 26H4Q1 26 1 23Z" fill="currentColor"/><path d="M1 11H35V23Q35 26 32 26H4Q1 26 1 23Z" fill="white" opacity=".35"/></svg>
  <strong>${title}</strong><small>${count(y)} bills</small></button>`).join('')}</div>
  <div class="board"><div class="bar"><input id="find" type="search" aria-label="Search invoices" placeholder="Invoice number, client or service">
@@ -251,7 +309,17 @@ function book(items){
  search.value=invoiceQuery;filter.value=invoiceState;year.value=bookYear
  const refresh=()=>{
   invoiceQuery=search.value;invoiceState=filter.value
-  $('results').innerHTML=invoiceResults(items.filter(d=>!!d.trashed===bookTrash&&(!bookYear||fiscalYear(d)===bookYear)).sort((a,b)=>docNo(b,true).localeCompare(docNo(a,true),'en',{numeric:true})))
+  const selectedRows=items.filter(d=>!!d.trashed===bookTrash&&(!bookYear||fiscalYear(d)===bookYear)).sort((a,b)=>docNo(b,true).localeCompare(docNo(a,true),'en',{numeric:true}))
+  $('results').innerHTML=invoiceResults(selectedRows)
+  const matches=selectedRows.filter(d=>matchInvoice(d,invoiceQuery,invoiceState))
+  $('csv').disabled=!matches.length
+  $('csv').onclick=()=>{
+   const a=document.createElement('a')
+   a.href=URL.createObjectURL(new Blob(['\uFEFF',invoiceCSV(matches)],{type:'text/csv;charset=utf-8'}))
+   a.download='Invoices-'+(bookTrash?'Trash':bookYear.replace('/','-')||'all')+'-'+today()+'.csv'
+   a.click()
+   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+  }
  }
  desk.querySelectorAll('[data-index]').forEach(el=>el.onclick=()=>{
   const y=folders[+el.dataset.index][0]
@@ -271,7 +339,7 @@ function bills(d,i){
  (ok?`<h3>Invoice · ${l.state}</h3><p>${docNo(d,true)} · Pro forma</p><p>${d.invoiced?"Approved on "+safe(d.invoiced)+" (NPT)":"Approval date unavailable for this earlier record."}</p>
  ${adjustments(d,i,l)}
  ${btn('Invoice PDF ↓','getDoc('+i+',true)')}
- <h4>Payment history</h4><div class="billrows">${l.entries.map(p=>'<div><span>'+safe(p.date)+' · '+safe(p.method)+'</span><b>'+money(p.amount)+'</b></div>').join('')||'<p>No payments recorded.</p>'}</div>
+ <h4>Payment history</h4><div class="billrows">${l.entries.map((p,j)=>'<div><span>'+safe(p.date)+' · '+safe(p.method)+'</span><b>'+money(p.amount)+'</b>'+btn('Receipt PDF ↓','getDoc('+i+',true,'+j+')','link')+'</div>').join('')||'<p>No payments recorded.</p>'}</div>
  ${admin&&l.due>0?`<details><summary>Record a payment</summary><p>Only enter funds already received. Entries are permanent. This does not transfer money.</p>
  <button type="button" class="link" onclick="document.getElementById('received').value=this.dataset.due" data-due="${(l.due/100).toFixed(2)}">Fill remaining balance · ${money(l.due/100)}</button>
  <label>Amount received (NPR)<input id="received" type="number" step=".01" min=".01" max="${l.due/100}" placeholder="Up to ${l.due/100}"></label>
@@ -308,9 +376,9 @@ function wireBill(q){
  box.oninput=recalc
  recalc();delete box.dataset.changed
 }
-window.getDoc=async(i,invoice)=>{
+window.getDoc=async(i,invoice,entry=null)=>{
  const d=data[i]
- try{const {downloadPDF}=await import('./documents.js');await downloadPDF(d,invoice,C)}
+ try{const {downloadPDF}=await import('./documents.js');await downloadPDF(d,invoice,C,entry)}
  catch(e){console.error(e);alert('PDF unavailable. Please refresh and retry.')}
 }
 function ticket(i){
@@ -385,7 +453,7 @@ function kit(){
 }
 function changeCategory(c){category=c;invoiceState=invoiceQuery='';render()}
 function render(){
- if(!page){if(location.hash)$(location.hash.slice(1))?.scrollIntoView();return}
+ if(!page)return
  const adList=data.filter(d=>d.type==='Advertising'),active=data.filter(d=>!['Completed','Closed'].includes(d.status)),quotes=data.filter(d=>d.quote)
  const heading=media?'Media dashboard':admin?'Enquiry inbox':'Client portal'
  const tabs=media?['Media kit','Rate card','Calendar','Campaigns']:admin?['All','Projects','Advertising','Academy','Support','Careers','Quotes','Invoices']:['All','Projects','Advertising','Quotes','Invoices','Support','Academy','Careers']
@@ -395,7 +463,7 @@ function render(){
  if(category==='Invoices')subset=subset.filter(d=>!d.trashed)
  let content=category==='Media kit'?kit():category==='Rate card'?'<div class="board">'+visible(M.Packages).map((v,i)=>`<button class="request" onclick="ads(0);if(document.querySelector('select[name=Package]'))document.querySelector('select[name=Package]').selectedIndex=${i}"><strong>${safe(v.Name)}</strong><span>${safe(v['Rate (optional)']||'Request a quote')}</span>↗</button>`).join('')+'</div>':category==='Calendar'?calendar():`<div class="board"><div class="bar"><h3>${category==='All'?'Recent requests':category}</h3><input id="find" type="search" placeholder="Search requests" aria-label="Search requests"></div><div id="results">${rows(subset)}</div></div>`
  if(media&&!M.Visible)content='<div class="board">Media is currently hidden in the CMS.</div>'
- desk.innerHTML=`<div class="wrap"><div class="porthead"><div class="row"><a href="/client.html">Client portal</a><a href="/media.html">Media</a>${auth.admin?'<a href="/inbox.html">Enquiries</a><a href="/admin.html">Dashboard</a><a href="/admin.html#cms">CMS ↗</a>':''}${auth.signedIn?'<button onclick="signOut()">Sign out</button>':'<a href="/login.html">Sign in</a>'}</div><h2>${heading}</h2><p>${media?'Compare placements or open Campaigns to review bookings.':admin?'Review requests, prepare quotes and update project status.':'Track projects, review estimates and follow up with the studio.'}</p><div class="actions">${media?btn('Print media kit','printKit()','btn alt'):btn('New project +','ask()')}${M.Visible?btn('Book an ad ↗','ads()','btn alt'):''}${client?btn('Get support','support()','btn alt'):''}</div></div><p class="caption">${auth.signedIn?(auth.admin?'Studio administrator':'Your client workspace'):'Sign in to manage requests.'}</p><p class="caption"><span id="syncState" role="status">${safe(syncState)}</span> &nbsp; <button style="color:var(--b);font-weight:bold" onclick="sync()">Refresh ↻</button></p>
+ desk.innerHTML=`<div class="wrap"><div class="porthead"><div class="row"><a href="/client.html">Client portal</a>${client&&auth.signedIn?'<button onclick="myProfile()">My profile</button>':''}<a href="/media.html">Media</a>${auth.admin?'<a href="/inbox.html">Enquiries</a><a href="/admin.html">Dashboard</a><a href="/admin.html#cms">CMS ↗</a>':''}${auth.signedIn?'<button onclick="signOut()">Sign out</button>':'<a href="/login.html">Sign in</a>'}</div><h2>${heading}</h2><p>${media?'Compare placements or open Campaigns to review bookings.':admin?'Review requests, prepare quotes and update project status.':'Track projects, review estimates and follow up with the studio.'}</p><div class="actions">${media?btn('Print media kit','printKit()','btn alt'):btn('New project +','ask()')}${M.Visible?btn('Book an ad ↗','ads()','btn alt'):''}${client?btn('Get support','support()','btn alt'):''}</div></div><p class="caption">${auth.signedIn?(auth.admin?'Studio administrator':'Your client workspace'):'Sign in to manage requests.'}</p><p class="caption"><span id="syncState" role="status">${safe(syncState)}</span> &nbsp; <button style="color:var(--b);font-weight:bold" onclick="sync()">Refresh ↻</button></p>
  ${media?'':stats([['Requests',data.length],['Active',active.length],['Quotes',quotes.length],['Campaigns',adList.length]])}
  <div class="tabs">${tabs.map(t=>btn(t,'changeCategory(this.textContent)',t===category?'on':'off')).join('')}</div>${content}</div>`
  if(category==='Invoices'){
@@ -426,9 +494,15 @@ if(!page&&!B['Maintenance mode']){
  document.querySelector('header .row').insertAdjacentHTML('afterbegin','<button class="help" onclick="guide()" aria-label="Quick help">?</button>')
  if(C.WhatsApp)document.querySelector('footer .row').insertAdjacentHTML('beforeend',ext('https://wa.me/'+C.WhatsApp.replace(/\D/g,''),'WhatsApp'))
 }
-window.onhashchange=()=>{if(page==='admin')location.reload();else render()};render()
-if(home&&location.hash)document.getElementById(location.hash.slice(1))?.scrollIntoView()
-if(page&&auth.signedIn){await sync();
+if(page){
+ window.onhashchange=()=>{if(page==='admin')location.reload();else render()}
+ render()
+}else if(location.hash && scrollY===0){
+ // Late-mounted sections missed the browser's initial fragment navigation.
+ const target=$(location.hash.slice(1))
+ if(target?.matches('#publicSite section'))target.scrollIntoView({behavior:'instant'})
+}
+if(page&&auth.signedIn){await sync(firstRequests);
  const target=new URLSearchParams(location.search).get('request')
  if(target){
   const ix=data.findIndex(x=>x.id===target&&(!media||x.type==='Advertising'))
@@ -436,13 +510,32 @@ if(page&&auth.signedIn){await sync();
   else if($('syncState'))$('syncState').textContent='Request unavailable. Refresh to check for changes.'
  }
  window.addEventListener("pageshow",e=>{if(e.persisted)sync()})}
-if(!page){
- const highlight=()=>{
-  const current=[...document.querySelectorAll('section[id]')].filter(s=>s.offsetHeight && s.getBoundingClientRect().top<=Math.max(110,innerHeight*.28)).pop()
-  for(const a of nav.children)a.classList.toggle('active',a.hash==='#'+(current?.id||'home'))
+if(!page && nav.children.length){
+ const entries=Array.from(nav.children,link=>({link,section:$(link.hash.slice(1))})).filter(e=>e.section)
+ let active,frame=0,threshold
+ function highlight(){
+  frame=0
+  const y=scrollY+threshold
+  let next=entries[0]?.link
+  for(const item of entries)if(item.top<=y)next=item.link
+  if(next===active)return
+  active?.classList.remove('active')
+  next?.classList.add('active')
+  active=next
  }
- addEventListener('scroll',highlight,{passive:true})
- addEventListener('resize',highlight)
- highlight()
+ function schedule(){if(!frame)frame=requestAnimationFrame(highlight)}
+ function measure(){
+  const y=scrollY
+  threshold=Math.max(110,innerHeight*.28)
+  for(const item of entries)item.top=item.section.getBoundingClientRect().top+y
+  schedule()
+ }
+ const observer=new ResizeObserver(measure)
+ for(const item of entries)observer.observe(item.section)
+ observer.observe($('publicSite'))
+ observer.observe(document.querySelector('header'))
+ addEventListener('scroll',schedule,{passive:true})
+ addEventListener('resize',measure)
+ measure()
 }
 }

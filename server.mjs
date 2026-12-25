@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
 import http from 'node:http'
+import authRoute from './portal-edge.mjs'
 import fs from 'node:fs'
 import {check,published,amend} from './policy.mjs'
 import {base,pub} from './project.mjs'
@@ -45,6 +46,13 @@ export const server=http.createServer(async(req,res)=>{
   if(get&&assets.has(file)&&!portal)return send(fs.readFileSync('web/'+file),200,mime[file.split('.').pop()]||'text/plain')
   const token=req.headers.cookie?.split('; ').find(s=>s.startsWith(cookie+'='))?.slice(cookie.length+1)
   const set=(t,seconds)=>res.setHeader('Set-Cookie',cookie+'='+t+'; HttpOnly; SameSite=Lax; Path=/; Max-Age='+seconds+(cookie==='sp'?'':'; Secure'))
+  if(method==='POST'&&['/recover','/reset-password'].includes(path)){
+   const body=await limited(req)
+   check(body.length<=8192,413)
+   const r=await authRoute(new Request(origin+path,{method,headers:{origin,'content-type':req.headers['content-type']||''},body}))
+   if(r.ok&&path==='/reset-password')set('',0)
+   return send(await r.json(),r.status)
+  }
   async function authError(r){
    const error=await r.json().catch(()=>({}))
    if(r.status===429)return send({code:'limited'},429)
@@ -73,12 +81,18 @@ export const server=http.createServer(async(req,res)=>{
    return send(session)
   }
   if(path==='/session'&&method==='DELETE'){set('',0);return send({signedOut:true})}
+  if(path==='/api/profile'){
+   const r=await authRoute(new Request(origin+path,{method,headers:{origin,cookie:token?'__Host-sp='+token:'','content-type':req.headers['content-type']||''},body:get?undefined:await limited(req)}))
+   return send(await r.json(),r.status)
+  }
   if(portal||path==='/defaults.json'){
    const session=token?await backend('/session',token):null
    const {signedIn,admin}=session?.ok?await session.json():{}
    if(path==='/defaults.json'&&get)return send(admin?defaults:published(defaults))
-   if(!signedIn)return redirect('/login.html?next='+file)
-   if(file!=='client.html'&&!admin)return redirect('/login.html?next='+file+'&reason=staff')
+   const ref=new URL(req.url,origin).searchParams.get('request')
+  const suffix=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(ref)?'&request='+ref:''
+   if(!signedIn)return redirect('/login.html?next='+file+suffix)
+   if(file!=='client.html'&&!admin)return redirect('/login.html?next='+file+suffix+'&reason=staff')
    return send(fs.readFileSync('web/'+file),200,mime.html)
   }
   check(['/content.json','/session','/api/dashboard'].includes(path)||/^\/api\/requests(?:\/[a-f0-9-]{36})?$/.test(path),404)

@@ -97,3 +97,36 @@ dialog .lines > div > b + span {min-width:0;overflow-wrap:anywhere;word-break:no
 .night .books .link{color:#a5c7ff}
 @media(max-width:850px){.books .invoiceTotals .metrics,.folders{grid-template-columns:repeat(2,minmax(0,1fr))}.folders button{padding:14px;grid-template-columns:1fr;gap:6px}.folders svg{width:30px}}
 @media(max-width:700px){.books #bookYear,.books #find{width:100%;min-width:0}.books .invoiceTotals .metrics{grid-template-columns:minmax(0,1fr)}.books .invoiceTotals .metrics article{min-width:0}}
+
+.loading{padding-block:22px;border-top:3px solid var(--b);max-width:24rem}
+#desk .books .bar,.porthead .row,.billrows>div{flex-wrap:wrap}
+#desk .books .bar>*{max-width:100%}
+#desk .books h2{scroll-margin-top:95px}
+dialog .billrows span,dialog .billrows b,.books strong,.books small{overflow-wrap:anywhere}
+@media(max-width:550px){
+ .books .board,.porthead{padding:18px}
+ .books .folders button,.books .invoiceRow>*{min-width:0}
+ #desk .books .board .bar>*{width:100%;min-width:0}
+ #desk .books input,#desk .books select,dialog input,dialog textarea,dialog select{font-size:16px}
+ .porthead .row{gap:12px}
+ .porthead .actions .btn{width:100%;justify-content:center}
+ dialog .billrows>div{gap:6px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}
+.profileIcons{display:flex;flex-wrap:wrap;gap:7px;margin-block:8px}
+.profileIcons a{display:inline-grid;place-items:center;min-height:42px;min-width:42px;border:1px solid var(--line);border-radius:50%;color:var(--b)}
+.profileIcons a:hover,.profileIcons a:focus-visible{color:white;background:var(--b)}
+.night .profileIcons a{color:#c5d6ff}
+.leaderActions .profileIcons{flex-basis:100%;margin:0}
+.leaderActions:has(.profileIcons){gap:12px}
+.contactMail{display:block;width:fit-content;max-width:100%;overflow-wrap:anywhere}
+footer .bar>div{min-width:0;max-width:100%}
+footer .bar{flex-wrap:wrap}
+footer .contactMail{padding:3px 0}
+#body .contactMail{color:var(--b);text-decoration:underline}
+@media(max-width:800px){
+ .hero .art,.hero .art img{mix-blend-mode:normal;mask-image:none}
+ .hero .art{background:none}
+ footer .contactMail{padding:7px 0}
+}
+@media(hover:none){.btn:hover{transform:none}}

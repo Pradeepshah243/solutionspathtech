@@ -40,3 +40,6 @@ dialog{width:min(94vw,600px);max-height:80vh;color:inherit}dialog::backdrop{back
  .entry,dialog{overflow-wrap:anywhere}
 }
 @media(max-width:360px){.cards{grid-template-columns:minmax(0,1fr)}aside .logo{font-size:15px}.foot{gap:9px}}
+.historyTools,.historyTools>div{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.historyTools button{min-height:44px;color:var(--blue);font-weight:bold}
+.historyTools button:hover{text-decoration:underline}
