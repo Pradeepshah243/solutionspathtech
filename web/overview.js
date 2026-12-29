@@ -5,6 +5,19 @@ const sum=items=>items.reduce((n,x)=>n+Math.round(Number(x.quote?.amount||0)*100
 const label=x=>x.fields.Publication||x.fields.Interest||x.fields.Subject||x.type
 const link=x=>(x.type==='Advertising'?'/media.html?tab=Campaigns':'/inbox.html?tab='+encodeURIComponent(x.type))+'&request='+encodeURIComponent(x.id)
 const open=x=>!['Completed','Closed'].includes(x.status)
+export function activity(rows){
+ const events=[]
+ for(const x of rows){
+  const push=(date,action)=>{if(date)events.push({x,date:String(date).slice(0,10),action})}
+  push(nepal(x.created),'Request received')
+  push(x.quote?.issued,'Quotation issued')
+  push(x.invoiced,'Quotation approved')
+  for(const note of x.notes||[])if(note.at)push(nepal(note.at),note.who+' message')
+  for(const p of x.payments||[])push(p.date,'Payment · '+amount(+p.amount))
+  for(const e of x.invoiceHistory||[])push(e.date,'Invoice · '+e.kind+(e.amount?' · '+amount(+e.amount):''))
+ }
+ return events.sort((a,b)=>b.date.localeCompare(a.date))
+}
 export function report(rows,now=Date.now()){
  const projects=rows.filter(x=>x.type==='Projects'),ads=rows.filter(x=>x.type==='Advertising')
  const approved=rows.filter(x=>x.quote?.state==='Approved'),paid=approved.flatMap(x=>{
@@ -30,7 +43,7 @@ export async function mount(esc){
  const nav=[['Overview','/admin.html'],['Enquiries','/inbox.html'],['Projects','/inbox.html?tab=Projects'],['Campaigns','/media.html?tab=Campaigns'],['Quotes','/inbox.html?tab=Quotes'],['Invoices','/inbox.html?tab=Invoices'],['Website','/admin.html#cms']]
  document.body.innerHTML=`<aside><a class="logo" href="/"><img src="/SP.svg" alt="">Solutions Path</a><small>Workspace</small><nav>${nav.map(([k,url])=>`<a href="${url}">${icon(k)}${k==='Website'?'Website CMS':k}</a>`).join('')}</nav><div class="foot"><a href="/" target="_blank">View website ↗</a><button onclick="signOut()">Sign out</button></div></aside>
  <main><div class="head"><div><small>Studio administrator</small><h1>Business overview</h1></div><div class="tools"><button id="refresh">${icon('Refresh')}Refresh</button><button id="bell" disabled aria-label="Notifications">${icon('Bell')}<b id="count">0</b></button><a href="/admin.html#cms">Edit website ↗</a></div></div>
- <p id="sync" role="status">Loading dashboard…</p><section id="board"><div aria-hidden="true" class="cards placeholders"><article class="card"></article><article class="card"></article><article class="card"></article><article class="card"></article><article class="card"></article><article class="card"></article></div></section></main>
+ <div class="head historyTools"><p id="sync" role="status">Loading dashboard…</p><div><button id="timeline" disabled>Activity history</button><button id="records" disabled>Export records ↓</button></div></div><section id="board"><div aria-hidden="true" class="cards placeholders"><article class="card"></article><article class="card"></article><article class="card"></article><article class="card"></article><article class="card"></article><article class="card"></article></div></section></main>
  <dialog id="panel"><div class="head"><h2 id="heading"></h2><button aria-label="Close" id="close">×</button></div><div id="details"></div></dialog>`
  window.onhashchange=()=>location.reload()
  let rows=[],clients=0,mode='requests',seen=new Set(),working=false
@@ -45,6 +58,16 @@ export async function mount(esc){
  $('close').onclick=()=>$('panel').close()
  function draw(){
   const {projects,ads,approved,paid,pending,months,notes,events,day}=report(rows)
+  $('timeline').disabled=$('records').disabled=false
+  $('timeline').onclick=()=>panel('Activity history',activity(rows).map(({x,date,action})=>row(x,action,date+' · '+label(x))).join('')||empty('No recorded activity.'))
+  $('records').onclick=()=>{
+   if(!confirm('Download private request, invoice and message records? Keep this file secure. Attachments, accounts and CMS content are excluded.'))return
+   const a=document.createElement('a')
+   a.download='Solutions-Path-records-'+day+'.json'
+   a.href=URL.createObjectURL(new Blob([JSON.stringify({exportedAt:new Date().toISOString(),requests:rows},null,2)],{type:'application/json'}))
+   a.click()
+   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+  }
   const unseen=events.filter(e=>!seen.has(e.key))
   $('count').textContent=unseen.length;$('bell').disabled=false
   $('bell').onclick=()=>{
@@ -85,7 +108,7 @@ export async function mount(esc){
   working=true;$('refresh').disabled=true
   try{
    const [a,b]=await Promise.all(['/api/dashboard','/api/requests'].map(p=>fetch(p,{cache:'no-store',signal:AbortSignal.timeout(25000)})))
-   if([401,403].includes(a.status)||[401,403].includes(b.status)){location.replace('/login.html');return}
+   if([401,403].includes(a.status)||[401,403].includes(b.status)){location.replace('/login.html?next=admin.html');return}
    if(!a.ok||!b.ok)throw Error()
    clients=(await a.json()).clients;rows=await b.json()
    draw()

@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in | Solutions Path</title><link rel="stylesheet" href="/base.css">
 <style>body{margin:0;background:#f3f6fe;display:grid;place-items:center;min-height:100svh}main{background:white;padding:clamp(24px,5vw,50px);width:min(92%,460px);border:1px solid #dee4f0;border-radius:22px;box-shadow:0 20px 60px #142a620c}main img{width:60px}main h1{letter-spacing:-.05em;font-size:38px;margin:32px 0 12px}main p{font-size:15px}main label{display:block;margin-top:18px;font-weight:bold}main input{display:block;width:100%;padding:14px;margin-top:8px;border:1px solid #ccd4e1;border-radius:9px;font:inherit;font-weight:400}main .btn{width:100%;justify-content:center;margin:24px 0}main a{color:#193dc8}#error{color:#9c2727}</style>
-<main><a href="/"><img alt="Solutions Path" src="SP.svg"></a><h1>Welcome back</h1><p>Sign in with your Solutions Path account.</p><form><label>Email<input type="email" name="email" autocomplete="username" required></label><label>Password<input type="password" name="password" autocomplete="current-password" required></label><p id="error" role="alert"></p><button class="btn">Sign in →</button></form><button id="resend" type="button" style="display:block;margin:0 0 18px;color:#193dc8">Resend confirmation email</button><button id="switch" type="button" style="display:block;color:#193dc8;margin-bottom:20px">Create an account</button><a href="/">← Return to website</a></main>
+<main><a href="/"><img alt="Solutions Path" src="SP.svg"></a><h1>Welcome back</h1><p>Sign in with your Solutions Path account.</p><form><label>Email<input type="email" name="email" autocomplete="username" required></label><label>Password<input type="password" name="password" autocomplete="current-password" required></label><p id="error" role="alert"></p><button class="btn">Sign in →</button></form><button type="button" id="forgot" style="color:#193dc8;margin-bottom:18px">Forgot password?</button><button id="resend" type="button" style="display:block;margin:0 0 18px;color:#193dc8">Resend confirmation email</button><button id="switch" type="button" style="display:block;color:#193dc8;margin-bottom:20px">Create an account</button><a href="/">← Return to website</a></main>
 <script type="module">
 const params=new URLSearchParams(location.search)
 const next=params.get('next')
@@ -12,6 +12,7 @@ let register=false
 const toggle=document.getElementById('switch')
 toggle.onclick=()=>{
  register=!register
+ forgot.hidden=register
  document.querySelector('h1').textContent=register?'Create account':'Welcome back'
  document.querySelector('main p').textContent=register?'Use your work email and a password of at least 12 characters.':'Sign in with your Solutions Path account.'
  f.elements.password.autocomplete=register?'new-password':'current-password'
@@ -21,6 +22,7 @@ toggle.onclick=()=>{
  msg.textContent=''
 }
 const resend=document.querySelector('#resend'),submit=f.querySelector('button')
+const forgot=document.getElementById('forgot')
 let waiting=0
 function notice(text,ok=false){msg.style.color=ok?'#136448':'#9c2727';msg.textContent=text}
 function lock(){
@@ -41,7 +43,8 @@ if(staff){
  toggle.insertAdjacentHTML('afterend','<p><a href="/client.html">Open client portal</a></p>')
  if(params.get('reason')==='staff')notice('This session has client access. Sign in with your administrator email to switch accounts.')
 }
-if(result.has('error'))notice('Confirmation link invalid or expired. Enter your email and request a fresh link.')
+if(result.get('type')==='recovery'&&result.has('access_token'))resetForm()
+else if(result.has('error'))notice('Confirmation link invalid or expired. Enter your email and request a fresh link.')
 else if(result.has('access_token'))notice('Email confirmed. Sign in to continue.',true)
 async function run(action){
  if(!f.elements.email.reportValidity())return
@@ -50,7 +53,7 @@ async function run(action){
  notice('')
  try{
   const body={email:f.elements.email.value.trim()}
-  if(action!=='resend')body.password=f.elements.password.value
+  if(action!=='resend'&&action!=='recover')body.password=f.elements.password.value
   const r=await fetch('/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   const data=await r.json()
   if(r.status===429){lock();return notice('Too many attempts. Check your inbox and spam folder. If you have no email, wait before retrying.')}
@@ -63,16 +66,46 @@ async function run(action){
    f.elements.password.value=''
    if(register){toggle.disabled=false;toggle.click()}
    lock()
+   if(action==='recover')return notice('If your email is registered, check your inbox for the reset link.',true)
    return notice('If confirmation is pending, check your inbox and spam folder. Open the latest link, then sign in here.',true)
   }
   if(staff&&!data.admin){
    f.elements.password.value=''
    return notice('This account has client access only. Use your administrator email or open the client portal.')
   }
-  location.replace(staff?'/'+next:next==='client.html'||!data.admin?'/client.html':'/admin.html')
+  const ref=params.get('request')
+  const suffix=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(ref)?'?request='+ref:''
+  const target=staff?'/'+next:next==='client.html'||!data.admin?'/client.html':'/admin.html'
+  location.replace(target+(target==='/admin.html'?'':suffix))
  }catch{notice('Could not reach the portal. Check your connection and try again.')}
  finally{submit.disabled=toggle.disabled=false;resend.disabled=waiting>0}
 }
 resend.onclick=()=>run('resend')
-f.onsubmit=e=>{e.preventDefault();run(register?'register':'session')}
+forgot.onclick=()=>{if(!submit.disabled)run('recover')}
+if(result.get('type')!=='recovery'||!result.has('access_token'))f.onsubmit=e=>{e.preventDefault();run(register?'register':'session')}
+function resetForm(){
+ document.querySelector('h1').textContent='Reset password'
+ document.querySelector('main p').textContent='Choose a new password of at least 12 characters.'
+ for(const b of [forgot,resend,toggle])b.style.display='none'
+ f.innerHTML='<label>New password<input name="password" type="password" minlength="12" maxlength="1023" autocomplete="new-password" required></label><label>Confirm password<input name="repeat" type="password" autocomplete="new-password" required></label>'
+ f.append(msg,submit)
+ submit.textContent='Save new password'
+ f.onsubmit=async e=>{
+  e.preventDefault()
+  const password=f.elements.password.value
+  if(password!==f.elements.repeat.value)return notice('Passwords do not match.')
+  submit.disabled=true
+  try{
+   const r=await fetch('/reset-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password,token:result.get('access_token')})})
+   if(r.status===422)return notice('Choose a different, stronger password.')
+   if(!r.ok)return notice('This link may have expired. Return to sign in and request a new link.')
+   f.reset()
+   result.delete('access_token')
+   result.delete('refresh_token')
+   f.innerHTML='<p>Password updated. <a href="/login.html">Sign in again →</a></p>'
+  }catch{notice('Connection failed. Try again.')}
+  finally{submit.disabled=false}
+ }
+ f.insertAdjacentHTML('afterend','<p><a href="/login.html">Back to sign in</a></p>')
+}
 </script></html>

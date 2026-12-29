@@ -2,9 +2,12 @@ import {PDFDocument,rgb,fontkit} from './pdf-lib.js'
 import {docNo,today,ledger,cents,documentDate} from './billing.js'
 const navy=rgb(.045,.10,.23),blue=rgb(.08,.24,.84),gray=rgb(.31,.39,.51),pale=rgb(.94,.96,1),white=rgb(1,1,1)
 const fmt=p=>(p/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})
-export async function downloadPDF(d,invoice,C){
- const q=d.quote,l=ledger(d),no=docNo(d,invoice),doc=await PDFDocument.create()
+export async function downloadPDF(d,invoice,C,entry=null){
+ const q=d.quote,l=ledger(d),ref=docNo(d,invoice),doc=await PDFDocument.create()
  if(invoice&&q.state!=='Approved')throw Error('Approval required')
+ const receipt=entry!==null
+ if(receipt&&(!invoice||!Number.isInteger(entry)||!l.entries[entry]))throw Error('Payment required')
+ const no=receipt?ref+'-P'+String(entry+1).padStart(2,'0'):ref
  doc.setTitle(no);doc.setAuthor(C.Company);doc.registerFontkit(fontkit)
  const [regular,bold]=await Promise.all(['400Regular','700Bold'].map(async f=>doc.embedFont(await (await fetch('/DMSans_'+f+'.ttf')).arrayBuffer())))
  const svg=new DOMParser().parseFromString(await (await fetch('/SP.svg')).text(),'image/svg+xml')
@@ -37,7 +40,7 @@ export async function downloadPDF(d,invoice,C){
   rect(0,0,595,6,blue)
   for(const path of svg.querySelectorAll('path'))page.drawSvgPath(path.getAttribute('d'),{x:40,y:802,scale:.068,color:blue})
   text('Solutions Path',94,55,16,navy,true);text('TECHNOLOGY PVT. LTD.',94,69,7,gray,true)
-  text(invoice?(d.trashed?'REMOVED':d.cancelled?'CANCELLED':!l.net?'RETURNED':'PRO FORMA INVOICE'):'QUOTATION',555,54,19,blue,true,true);text(no,555,71,10,gray,true,true)
+  text(receipt?'PAYMENT RECEIPT':invoice?(d.trashed?'REMOVED':d.cancelled?'CANCELLED':!l.net?'RETURNED':'PRO FORMA INVOICE'):'QUOTATION',555,54,19,blue,true,true);text(no,555,71,10,gray,true,true)
   rect(40,94,515,1,pale);y=119
  }
  const room=h=>{if(y+h>755)start()}
@@ -53,11 +56,27 @@ export async function downloadPDF(d,invoice,C){
  }
  start()
  text('PREPARED FOR',40,y,9,blue,true)
- const stamp=documentDate(d,invoice)
+ const stamp=receipt?{label:'Payment date',date:l.entries[entry].date}:documentDate(d,invoice)
  text(stamp.label,555,y,9,gray,false,true)
  text(stamp.date,555,y+20,11,navy,true,true)
  y+=21;para(d.fields.Name,320,14,true);para(d.fields.Email,320,10,false,gray)
- y+=15;para(q.scope);y+=10
+ y+=15
+ if(receipt){
+  const payment=l.entries[entry]
+  para('Invoice reference   /   '+ref,510,11,true,blue)
+  para(q.scope)
+  y+=18;room(150)
+  rect(40,y,515,55,pale)
+  text('Amount received (NPR)',54,y+33,12,navy,true)
+  text(fmt(cents(payment.amount)),540,y+33,18,blue,true,true)
+  y+=80
+  para('Method   /   '+payment.method)
+  para('Current invoice status   /   '+l.state)
+  para('Total refunded on this invoice (NPR)   /   '+fmt(l.refunded))
+  para('Balance due today (NPR)   /   '+fmt(l.due))
+  para('This receipt covers the listed payment only.',510,10,false,gray)
+ }else{
+ para(q.scope);y+=10
  function header(){
   room(70);rect(40,y,515,28,navy)
   for(const [s,x] of [['SERVICE',51],['QTY',344],['RATE',431],['TOTAL (NPR)',544]])text(s,x,y+18,9,white,true,x!==51)
@@ -104,6 +123,7 @@ export async function downloadPDF(d,invoice,C){
    y+=22
   }
  }else{room(38);para('Status · '+q.state,500,11,true,blue);para('Review the scope and confirm your decision in the client portal.',500,10,false,gray)}
+ }
  for(const [i,p] of doc.getPages().entries()){
   page=p;rect(40,770,515,1,pale)
   text('Solutions Path Technology Pvt. Ltd.   /   Reg. 322165   /   Kathmandu, Nepal',40,788,9,navy,true)

@@ -1,13 +1,23 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solutions Path Technology — Software, AI & Media in Nepal</title><link rel="icon" href="SP.svg">
+<!DOCTYPE html><html lang="en"><head><script>
+if(new URLSearchParams(location.hash.slice(1)).get('type')==='recovery')location.replace('/login.html'+location.hash)
+else if(location.search!=='?draft')window.publishedContent=fetch('/content.json?published=1',{credentials:'omit',signal:AbortSignal.timeout(7000)}).catch(()=>null)
+</script>
+<meta name="description" content="Custom software, web and mobile development, AI automation, local advertising and technology training in Nepal.">
+<meta property="og:title" content="Solutions Path Technology — Software, AI &amp; Media in Nepal">
+<meta property="og:type" content="website">
+<meta property="og:description" content="Build software, automate work and reach local audiences across Nepal.">
+<link rel="preload" as="image" href="/path.webp" fetchpriority="high">
+<link rel="preload" as="font" href="/DMSans_400Regular.ttf" type="font/ttf" crossorigin>
+<link rel="preload" as="font" href="/DMSans_700Bold.ttf" type="font/ttf" crossorigin><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solutions Path Technology — Software, AI & Media in Nepal</title><link rel="icon" href="SP.svg">
 <link rel="stylesheet" href="/base.css">
-<link rel="stylesheet" href="/plus.css"><link rel="modulepreload" href="/routes.js"><link rel="modulepreload" href="/billing.js">
-<link rel="preload" as="fetch" href="/defaults.json" crossorigin>
-</head><body><header><div class="wrap bar"><a href="/#home" class="brand"><img src="SP.svg" alt=""> <span>Solutions Path<small>TECHNOLOGY PVT. LTD.</small></span></a><nav id="nav"><a href="/#home">Home</a><a href="/#services">Services</a><a href="/#products">Products</a><a href="/#media">Media</a><a href="/#academy">Academy</a><a href="/#company">Company</a></nav><div class="row"><button class="btn" onclick="window.ask?ask():location.href='mailto:solutionspathtechnology@gmail.com'" >Let's talk <i>↗</i></button><button id="menu" aria-label="Menu" onclick="nav.classList.toggle('show')">☰</button></div></div></header>
+<link rel="stylesheet" href="/plus.css"><link rel="modulepreload" href="/routes.js"><link rel="modulepreload" href="/social.js"><link rel="modulepreload" href="/content.js"><link rel="modulepreload" href="/billing.js">
+
+</head><body><script>try{if(localStorage.getItem('spTheme')==='night')document.body.classList.add('night')}catch{}</script><header><div class="wrap bar"><a href="#home" class="brand"><img src="SP.svg" alt=""> <span>Solutions Path<small>TECHNOLOGY PVT. LTD.</small></span></a><nav id="nav"><a href="#home">Home</a><a href="#services">Services</a><a href="#products">Products</a><a href="#media">Media</a><a href="#academy">Academy</a><a href="#company">Company</a></nav><div class="row"><button class="btn" onclick="window.ask?ask():location.href='mailto:info@solutionspathtechnology.com.np'" >Let's talk <i>↗</i></button><button id="menu" aria-label="Menu" onclick="nav.classList.toggle('show')">☰</button></div></div></header>
 <main id="publicSite"><section id="home" class="hero"><div class="wrap"><div class="intro">
 <div class="label">Technology &amp; media · Nepal</div><h1>Build smarter.<br><em>Reach further.</em></h1>
 <p>We build custom software, automate everyday work and help brands reach local audiences across Nepal.</p>
-<div class="actions"><a class="btn" href="mailto:solutionspathtechnology@gmail.com">Start a project ↗</a><a class="btn alt" href="#services">Our services ↓</a></div>
-</div><div class="art"><img src="/path.webp" fetchpriority="high" alt=""></div></div></section></main>
+<div class="actions"><a class="btn" href="mailto:info@solutionspathtechnology.com.np">Start a project ↗</a><a class="btn alt" href="#services">Our services ↓</a></div>
+</div><div class="art"><img src="/path.webp" fetchpriority="high" alt=""></div></div></section><div id="pendingSections" class="loading" role="status">Loading services…</div></main>
 <main class="muted dashboard" id="desk" hidden></main>
-<footer><div class="wrap"><div class="bar"><div><b>Solutions Path Technology Pvt. Ltd.</b><br><a href="tel:+9779812148801">+977 9812148801</a><br><a href="mailto:solutionspathtechnology@gmail.com">solutionspathtechnology@gmail.com</a></div><div class="row"><a href="/client.html">Client portal</a><a href="/admin.html">Admin dashboard</a><button onclick="privacy()">Privacy</button></div></div><hr style="margin:32px 0;border:1px solid #eef1f8"><small>© 2026 Solutions Path Technology Pvt. Ltd.</small></div></footer>
+<footer><div class="wrap"><div class="bar"><div><b>Solutions Path Technology Pvt. Ltd.</b><br><a href="tel:+9779812148801">+977 9812148801</a><br><a href="mailto:info@solutionspathtechnology.com.np">info@solutionspathtechnology.com.np</a></div><div class="row"><a href="/client.html">Client portal</a><a href="/admin.html">Admin dashboard</a><button onclick="privacy()">Privacy</button></div></div><hr style="margin:32px 0;border:1px solid #eef1f8"><small>© 2026 Solutions Path Technology Pvt. Ltd.</small></div></footer>
 <dialog id="modal"><div class="bar"><div class="label">Solutions Path</div><button id="close" aria-label="Close" onclick="modal.close()">×</button></div><div id="body"></div></dialog><script type="module" src="/routes.js"></script></html>
